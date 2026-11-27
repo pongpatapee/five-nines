@@ -1,19 +1,28 @@
 /* ================================================================== contents page (level select) */
 
-/* The window onto the page: it scrolls, and the page inside it is as tall as its content (at least the window). */
+/*
+ * One notebook page. On a desktop or laptop (at least 1200 × 700) it fits the window and never scrolls: two columns
+ * fill its height, the wordmark over the map on the left, the staff ID over the selected page's card on the right; the
+ * map scales to fit its area both ways, and the card's lower-priority notes take whatever room is left. Narrower or
+ * shorter windows stack the same pieces in one scrolling column (two columns from 1200 wide).
+ */
+
+/* The window onto the page. It only scrolls on a small screen. */
 .contents {
   height: 100%;
   overflow: auto;
 }
 
 /*
- * The page itself. Everything on the contents page sits inside it, between the margin rule and the right edge, at any
- * width: the rule is drawn on the page (not the scrolling window), so it runs the page's full height however far it
- * scrolls.
+ * The page itself. Everything sits inside it, between the margin rule and the right edge: the rule is drawn on the
+ * page (not the scrolling window), so it runs the page's full height however far it scrolls.
  */
 .contents__page {
   --page-margin: 68px;
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
   min-height: 100%;
   padding: var(--space-4) var(--space-6) var(--space-8) calc(var(--page-margin) + 28px);
 }
@@ -29,6 +38,29 @@
   background: var(--margin-rule);
 }
 
+/* One column: the columns' pieces line up as one, the staff ID right under the wordmark. */
+.contents__main,
+.contents__side {
+  display: contents;
+}
+
+.contents__header {
+  order: 1;
+}
+
+.id-card {
+  order: 2;
+}
+
+.contents__map {
+  order: 3;
+}
+
+.contents__selected {
+  order: 4;
+  max-width: 480px;
+}
+
 /* A phone: a narrower margin, so the page keeps its room. */
 @media (max-width: 640px) {
   .contents__page {
@@ -37,30 +69,99 @@
   }
 }
 
-/* The wordmark beside the staff ID; the ID wraps under it when the two don't fit side by side. */
-.contents__header {
+/* Two columns: the map on the left, the staff ID and the selected page on the right. */
+@media (min-width: 1200px) {
+  .contents__page {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: var(--space-6);
+    padding-bottom: var(--space-4);
+  }
+
+  .contents__main {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--space-2);
+    min-height: 0;
+  }
+
+  .contents__side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-height: 0;
+    /* Room above for the ID's clip, and beside for the index card's tape. */
+    padding: var(--space-3) var(--space-2) 0;
+  }
+
+  .contents__selected {
+    max-width: none;
+  }
+}
+
+/* Tall enough to fit it all: the page is exactly the window, and its columns fill it. */
+@media (min-width: 1200px) and (min-height: 700px) {
+  .contents__page {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .contents__map {
+    container-type: size;
+    min-height: 0;
+  }
+
+  /* As large as fits the map's area both ways, at the map's own proportions. */
+  .contents__map .campaign-map {
+    width: min(100cqw, 100cqh * 880 / 760);
+  }
+
+  .contents__selected {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  /* Kept compact, so the notes keep some room on a laptop-height window. */
+  .contents__selected .index-card {
+    gap: 10px;
+    padding-block: var(--space-3);
+  }
+
+  .contents__selected .index-card__title {
+    font-size: var(--text-hand-lg);
+  }
+
+  .contents__selected .index-card__start {
+    min-height: 50px;
+  }
+
+  .contents__side .id-card__grid {
+    gap: 6px;
+    padding-block: 10px;
+  }
+
+  .contents__side .id-card__footer {
+    padding-top: 6px;
+  }
+}
+
+/* The wordmark and the tagline on one line, the sound toggle at its end; the lede under them. */
+.contents__title-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4) var(--space-8);
-  margin-bottom: var(--space-4);
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
 }
 
-.contents__title-block {
-  flex: 1 1 360px;
-  min-width: 0;
-}
-
-.contents__title-block .contents__sound {
-  margin-top: var(--space-3);
+.contents__title-row .contents__sound {
+  margin-left: auto;
 }
 
 .contents__wordmark {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  font-size: clamp(44px, 12vw, 64px);
+  font-size: clamp(40px, 11vw, 52px);
   line-height: 1;
 }
 
@@ -94,7 +195,7 @@
 /* A highlighter swipe behind the wordmark. */
 .contents__swash {
   position: absolute;
-  inset: 30px -10px 4px -8px;
+  inset: 24px -10px 3px -8px;
   border-radius: 4px 14px 6px 12px;
   background: var(--highlighter);
   opacity: 0.8;
@@ -102,10 +203,7 @@
 }
 
 .contents__tagline {
-  display: inline-block;
-  margin-left: var(--space-4);
-  font-size: var(--text-xl);
-  vertical-align: 14px;
+  font-size: var(--text-lg);
 }
 
 .contents__underline {
@@ -120,43 +218,11 @@
   font-size: var(--text-md);
 }
 
-/* The map beside the selected page's card. */
-.contents__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
-  gap: var(--space-6);
-  align-items: start;
-}
-
-/* The selected page's card stays in view while the map scrolls. */
-.contents__side {
-  position: sticky;
-  top: 0;
-  display: grid;
-  align-content: start;
-  /* Room for the card's tape, which overhangs its corners. */
-  padding: var(--space-4) var(--space-3) 0;
-}
-
-/* Too narrow for the map at full size beside the index card: the card moves under the map. */
-@media (max-width: 1250px) {
-  .contents__body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .contents__side {
-    position: static;
-    max-width: 480px;
-  }
-}
-
 /* ------------------------------------------------------------------ campaign map */
 
 .campaign-map {
   position: relative;
   container-type: inline-size;
-  /* Fit the whole map in a laptop-height window, under the header, with little scrolling. */
-  max-width: max(720px, calc((100vh - 280px) * 880 / 760));
 }
 
 .campaign-map__svg {
@@ -166,10 +232,11 @@
   overflow: visible;
 }
 
+/* Erasmus in the map's empty lower-left corner, under the trail and clear of the planned chapters' pages. */
 .campaign-map__mentor {
   position: absolute;
   left: 0;
-  bottom: 2%;
+  bottom: 0;
   width: 40%;
   max-width: 380px;
 }
@@ -321,12 +388,19 @@
 
 /* ------------------------------------------------------------------ the selected page's index card */
 
+/*
+ * The card is a column: what the page is (always shown), then its notes (the briefing's opening and the cast's lines),
+ * then the way in, pinned to the foot. When the page fits the window the card fills what the staff ID leaves, and the
+ * notes take the room that's left over, scrolling within it if the window is short.
+ */
 .index-card {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5) var(--space-5);
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-4) var(--space-5) var(--space-4);
   border: 1px solid var(--paper-edge);
   background-color: var(--paper-card);
   /* Blue ruled lines. The red header rule hangs off the title (below), so it follows the text. */
@@ -356,6 +430,7 @@
 
 .index-card__body {
   display: grid;
+  flex: none;
   gap: var(--space-2);
 }
 
@@ -363,6 +438,7 @@
   position: relative;
   padding-bottom: var(--space-1);
   font-size: var(--text-hand-xl);
+  line-height: 1.05;
 }
 
 /* The index card's red header rule, under the title and across the card's full width, however the title wraps. */
@@ -379,41 +455,54 @@
   font-size: var(--text-lg);
 }
 
-.index-card__lede {
-  font-size: var(--text-md);
+/* What the page is about: its concept, highlighted, and its product beside it. */
+.index-card__about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
 }
 
-.index-card__reqs-title {
-  font-size: var(--text-2xl);
-}
-
-.hand-list {
-  display: grid;
-  gap: 2px;
+/* The requirements, as three ticked-off-to-be boxes on one or two lines. */
+.index-card__reqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: var(--text-md);
 }
 
-.hand-list li {
+.index-card__reqs li {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-1);
 }
 
-.hand-list .hand-box {
+.index-card__reqs .hand-box {
   flex: none;
-  margin-top: 3px;
 }
 
-.hand-list b {
-  font-size: var(--text-md);
-}
-
-.index-card__cast {
+/*
+ * The notes: whatever room is left, scrolling within it when that's not enough, but never less than two lines, so a
+ * short window still shows they're there. Positioned, so nothing inside escapes the scroll.
+ */
+.index-card__notes {
+  position: relative;
   display: grid;
+  flex: 0 1 auto;
+  align-content: start;
   gap: var(--space-2);
+  min-height: 3em;
+  /* Room for the bubbles' tilt and shadow, so they don't scroll the notes by a pixel or two. */
+  padding-bottom: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.index-card__lede {
+  font-size: var(--text-md);
 }
 
 /* The selected page's record: its nines, its best grade, and the badges first earned there. */
@@ -468,43 +557,10 @@
   color: var(--blue-pen);
 }
 
-/* "Show page 7 first", on a locked page: a plain button, the yellow one is for playing. */
-.index-card__start--secondary {
-  min-height: 52px;
-  font-size: var(--text-2xl);
-}
-
-/* A phone: the card's padding, its tape and its button draw in, and the button's words may wrap, so it fits the page. */
-@media (max-width: 640px) {
-  .contents__side {
-    padding-inline: var(--space-2);
-  }
-
-  .contents__side .index-card {
-    padding-inline: var(--space-4);
-  }
-
-  .contents__side .index-card__title::after {
-    inset-inline: calc(-1 * var(--space-4));
-  }
-
-  .contents__side .tape--left {
-    left: -6px;
-  }
-
-  .contents__side .tape--right {
-    right: -6px;
-  }
-
-  .contents__side .index-card__start {
-    font-size: var(--text-2xl);
-    white-space: normal;
-    text-align: center;
-  }
-}
-
 .index-card__start {
-  min-height: 60px;
+  flex: none;
+  min-height: 56px;
+  margin-top: auto;
   border-width: var(--stroke-marker);
   box-shadow: var(--shadow-ink);
   font-size: 30px;
@@ -515,19 +571,52 @@
   color: var(--ink);
 }
 
+/* "Show page 7 first", on a locked page: a plain button, the yellow one is for playing. */
+.index-card__start--secondary {
+  min-height: 52px;
+  font-size: var(--text-2xl);
+}
+
+/* A phone: the card's padding, its tape and its button draw in, and the button's words may wrap, so it fits the page. */
+@media (max-width: 640px) {
+  .contents__selected .index-card {
+    padding-inline: var(--space-4);
+  }
+
+  .contents__selected .index-card__title::after {
+    inset-inline: calc(-1 * var(--space-4));
+  }
+
+  .contents__selected .tape--left {
+    left: -6px;
+  }
+
+  .contents__selected .tape--right {
+    right: -6px;
+  }
+
+  .contents__selected .index-card__start {
+    font-size: var(--text-2xl);
+    white-space: normal;
+    text-align: center;
+  }
+}
+
 /* ------------------------------------------------------------------ the staff ID card (contents page) */
 
 /*
- * The player's ID at Everything Labs, clipped to the top of the page: a band with the company, then three columns
- * (the rank, the career ladder, the next promotion), and a footer with the nines and badges. The columns fold to two,
- * then one, as the card narrows.
+ * The player's ID at Everything Labs, clipped to the page: a band with the company, then the rank, the career ladder
+ * and the next promotion, and a footer with the nines and badges. Three columns when it's wide (a tablet's single
+ * column); in the page's right-hand column, the rank beside the ladder over the next promotion; one column on a phone.
  */
 .id-card {
   position: relative;
-  flex: 1 1 600px;
+  /* Above the index card below it, for the badge list that opens over it. */
+  z-index: 2;
+  flex: none;
   max-width: 760px;
   min-width: 0;
-  margin-top: var(--space-4);
+  margin-top: var(--space-2);
   container-type: inline-size;
   border: 1px solid var(--paper-edge);
   border-radius: 14px;
@@ -564,7 +653,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 var(--space-3);
-  padding: var(--space-4) var(--space-4) var(--space-2);
+  padding: var(--space-2) var(--space-4) 5px;
   border-radius: 13px 13px 0 0;
   background: var(--blue-pen-strong);
   font-family: var(--font-sans);
@@ -582,19 +671,71 @@
   padding: var(--space-3) var(--space-4) var(--space-3);
 }
 
-@container (max-width: 620px) {
-  .id-card__grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .id-card__next {
-    grid-column: 1 / -1;
-  }
-}
-
-@container (max-width: 400px) {
+/*
+ * Narrow (the page's right-hand column, or a phone): one column, kept short. The rank sits on one line under its
+ * label and Chad's stamp, and the ladder's four rungs pair up in two columns, read down then across.
+ */
+@container (max-width: 560px) {
   .id-card__grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .id-card__who {
+    align-items: center;
+  }
+
+  .id-card__photo {
+    width: 40px;
+    height: 48px;
+  }
+
+  .id-card__rank-block {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 var(--space-2);
+  }
+
+  .id-card__rank-block .id-card__label {
+    grid-area: 1 / 1;
+  }
+
+  .id-card__stamp {
+    grid-area: 1 / 2;
+    margin-top: 0;
+  }
+
+  .id-card__rank {
+    grid-area: 2 / 1 / 3 / 3;
+    font-size: var(--text-2xl);
+  }
+
+  /* The rungs say what they are; the heading stays for screen readers. */
+  .id-card__ladder .id-card__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .id-card__rungs {
+    grid-auto-flow: column;
+    grid-template-rows: repeat(2, auto);
+    gap: 2px var(--space-4);
+    justify-content: start;
+    margin: 0;
+  }
+
+  .id-card__rung {
+    font-size: var(--text-sm);
+  }
+
+  .id-card__next-step {
+    font-size: var(--text-md);
   }
 }
 
@@ -653,6 +794,7 @@
   text-transform: uppercase;
   color: var(--red-pen-text);
   transform: rotate(-5deg);
+  white-space: nowrap;
 }
 
 /* The ladder: earned rungs ticked, the rank in a highlighter ring, the rungs ahead in pencil. */
@@ -730,12 +872,15 @@
 }
 
 .id-card__progress {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
 }
 
 .id-card__bar {
   display: block;
+  flex: 1 1 72px;
   height: 10px;
   overflow: hidden;
   border: 1.5px solid var(--ink);
@@ -762,7 +907,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-1) var(--space-5);
+  gap: 2px var(--space-3);
   padding-top: var(--space-2);
   border-top: 1px dashed var(--paper-edge);
 }
@@ -784,8 +929,21 @@
   color: var(--text-muted);
 }
 
-.id-card__badges[open] {
-  flex-basis: 100%;
+/* The footer's badge list opens over what's below the card, so the page never has to make room for it. */
+.id-card__badges .badge-shelf__list {
+  position: absolute;
+  top: calc(100% - var(--space-2));
+  right: var(--space-3);
+  left: var(--space-3);
+  z-index: 5;
+  max-height: 70vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--paper-edge);
+  border-radius: var(--radius);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-paper);
 }
 
 .id-card__badges-summary {

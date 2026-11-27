@@ -13,10 +13,10 @@ import { LevelProduct } from './LevelProduct.tsx';
 const { Arrow, Checkbox } = marks;
 
 /**
- * `#/contents`: the level select screen, one notebook page. At the top, the wordmark and the player's staff ID (rank,
- * career ladder, next promotion, nines and badges). Below, the campaign map beside the selected page's card. Picking
- * a page on the map selects it; the card's Play button (or Enter, or a double-click on the map) enters it. Levels open
- * as the player passes them; chapters open with nines.
+ * `#/contents`: the level select screen, one notebook page that fits the window on a desktop or laptop. On the left,
+ * the wordmark over the campaign map; on the right, the player's staff ID (rank, career ladder, next promotion, nines
+ * and badges) over the selected page's card. Picking a page on the map selects it; the card's Play button (or Enter,
+ * or a double-click on the map) enters it. Levels open as the player passes them; chapters open with nines.
  */
 export function LevelSelect() {
   const campaign = useCampaign();
@@ -41,25 +41,44 @@ export function LevelSelect() {
   return (
     <main className="contents">
       <div className="contents__page">
-        <header className="contents__header">
-          <div className="contents__title-block">
-            <h1 className="contents__wordmark">
-              <a className="contents__home" href={routeHref({ name: 'title' })} title={`Back to the ${words.cover}`}>
-                <marks.Logo size={56} />
-                <span className="contents__name">
-                  <span className="contents__swash" aria-hidden />
-                  <span className="hand">Five Nines</span>
-                </span>
-              </a>
-            </h1>
-            <p className="contents__tagline">
-              {words.tagline} · <span className="contents__underline">{words.homeLong}</span>
-            </p>
+        <div className="contents__main">
+          <header className="contents__header">
+            <div className="contents__title-row">
+              <h1 className="contents__wordmark">
+                <a className="contents__home" href={routeHref({ name: 'title' })} title={`Back to the ${words.cover}`}>
+                  <marks.Logo size={48} />
+                  <span className="contents__name">
+                    <span className="contents__swash" aria-hidden />
+                    <span className="hand">Five Nines</span>
+                  </span>
+                </a>
+              </h1>
+              <p className="contents__tagline">
+                {words.tagline} · <span className="contents__underline">{words.homeLong}</span>
+              </p>
+              <SoundToggle className="contents__sound" />
+            </div>
             <p className="contents__lede muted">
               {`Every ${words.level} is a system to design, and pays in nines: ${NINES_FOR_GRADE.pass} for a pass (${tierPercent('pass')}), ${NINES_FOR_GRADE.star} for a star (${tierPercent('star')}), ${NINES_FOR_GRADE.mastered} for mastered (${tierPercent('mastered')}). Nines open new chapters.`}
             </p>
-            <SoundToggle className="contents__sound" />
+          </header>
+          <div className="contents__map">
+            <CampaignMap
+              chapters={CHAPTERS}
+              levels={LEVELS}
+              best={best}
+              peeked={peeked}
+              nextUp={nextUp}
+              access={campaign.access}
+              chapterAccess={campaign.chapterAccess}
+              selected={selected}
+              onSelect={select}
+              onOpen={open}
+            />
           </div>
+        </div>
+
+        <div className="contents__side">
           <ProfileCard
             ladder={ladder}
             next={next}
@@ -69,22 +88,7 @@ export function LevelSelect() {
             badges={badges}
             levelLabel={levelLabel}
           />
-        </header>
-
-        <div className="contents__body">
-          <CampaignMap
-            chapters={CHAPTERS}
-            levels={LEVELS}
-            best={best}
-            peeked={peeked}
-            nextUp={nextUp}
-            access={campaign.access}
-            chapterAccess={campaign.chapterAccess}
-            selected={selected}
-            onSelect={select}
-            onOpen={open}
-          />
-          <aside className="contents__side" aria-label={`The selected ${words.level}`} ref={card}>
+          <aside className="contents__selected" aria-label={`The selected ${words.level}`} ref={card}>
             <PageCard index={selected} campaign={campaign} badges={badges} peeked={peeked[LEVELS[selected]!.id] === true} onSelect={select} />
           </aside>
         </div>
@@ -111,8 +115,9 @@ function badgesEarnedOn(levelId: string, badges: EarnedBadges): string[] {
 
 /**
  * The selected page, on an index card: what it is (title, product, concept, launch day), how the player has done
- * (best grade, nines, badges earned there), what it asks, and the way in, kept above the cast's lines so it stays in
- * view. A locked page says what opens it instead, with a way to the page that does.
+ * (best grade, nines, badges earned there), what it asks, and the way in, pinned to the card's foot so it's always in
+ * view; the briefing's opening and the cast's lines take whatever room is left. A locked page says what opens it
+ * instead, with a way to the page that does.
  */
 function PageCard({
   index,
@@ -151,10 +156,12 @@ function PageCard({
         <h2 id="page-card-title" className="hand index-card__title">
           {index + 1}. {level.title}
         </h2>
-        <LevelProduct levelId={level.id} />
-        <p className="index-card__concept">
-          <span className="highlight">{level.concept.toLowerCase()}</span>
-        </p>
+        <div className="index-card__about">
+          <p className="index-card__concept">
+            <span className="highlight">{level.concept.toLowerCase()}</span>
+          </p>
+          <LevelProduct levelId={level.id} />
+        </div>
 
         <div className="index-card__record">
           <marks.Nines filled={ninesForGrade(grade)} total={MAX_NINES_PER_LEVEL} size="sm" />
@@ -169,36 +176,48 @@ function PageCard({
           </p>
         )}
 
-        <p className="index-card__lede">{level.briefing[0]}</p>
-
-        <div className="index-card__reqs">
-          <h3 className="hand index-card__reqs-title">the requirements:</h3>
-          <ul className="hand-list">
-            <li>
-              <Checkbox />
-              <span>
-                availability <b className="num">≥ {tierPercent('pass')}</b>
-              </span>
-            </li>
-            <li>
-              <Checkbox />
-              <span>
-                p99 latency <b className="num">≤ {formatMs(level.requirements.p99Ms)}</b>
-              </span>
-            </li>
-            <li>
-              <Checkbox />
-              <span>
-                cost <b className="num">≤ {formatUsd(level.requirements.budgetUsdPerMonth)}</b> / month
-              </span>
-            </li>
-          </ul>
-        </div>
+        <ul className="index-card__reqs" aria-label="The requirements">
+          <li>
+            <Checkbox />
+            <span>
+              availability <b className="num">≥ {tierPercent('pass')}</b>
+            </span>
+          </li>
+          <li>
+            <Checkbox />
+            <span>
+              p99 <b className="num">≤ {formatMs(level.requirements.p99Ms)}</b>
+            </span>
+          </li>
+          <li>
+            <Checkbox />
+            <span>
+              cost <b className="num">≤ {formatUsd(level.requirements.budgetUsdPerMonth)}</b>/mo
+            </span>
+          </li>
+        </ul>
 
         {locked && (
-          <CastLine role={locked.role} size={80} className="index-card__boss" tone="alarm" lead="Locked">
+          <CastLine role={locked.role} size={64} className="index-card__lock" tone="alarm" lead="Locked">
             {locked.line}
           </CastLine>
+        )}
+      </div>
+
+      {/* The briefing's opening and the cast's lines: whatever room the window leaves, scrolling within it if short. */}
+      <div className="index-card__notes">
+        <p className="index-card__lede">{level.briefing[0]}</p>
+        {!locked && (
+          <>
+            {tease && (
+              <CastLine role="troublemaker" size={52} className="index-card__troublemaker" tone="alarm">
+                {tease}
+              </CastLine>
+            )}
+            <CastLine role="boss" size={52} className="index-card__boss">
+              "{cast.bossBrief(level)}"
+            </CastLine>
+          </>
         )}
       </div>
 
@@ -219,19 +238,6 @@ function PageCard({
             <Arrow />
           </a>
         )
-      )}
-
-      {!locked && (
-        <div className="index-card__cast">
-          <CastLine role="boss" size={80} className="index-card__boss">
-            "{cast.bossBrief(level)}"
-          </CastLine>
-          {tease && (
-            <CastLine role="troublemaker" size={60} className="index-card__troublemaker" tone="alarm">
-              {tease}
-            </CastLine>
-          )}
-        </div>
       )}
     </article>
   );

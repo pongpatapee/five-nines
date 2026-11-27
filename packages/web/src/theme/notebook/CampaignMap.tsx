@@ -153,7 +153,7 @@ export function CampaignMap({
         </svg>
       </div>
 
-      <CastLine role="mentor" className="campaign-map__mentor" size={74}>
+      <CastLine role="mentor" className="campaign-map__mentor" size={56}>
         {NOTEBOOK_SCRIPT.mentorWelcome}
       </CastLine>
     </div>

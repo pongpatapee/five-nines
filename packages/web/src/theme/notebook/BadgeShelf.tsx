@@ -12,7 +12,7 @@ export const BADGE_GLYPHS: Readonly<Record<BadgeId, string>> = {
 };
 
 /** The seal sizes the contents page draws: a row on the ID card, and the list behind it. */
-export const SEAL_SIZES = { row: 36, list: 48 } as const;
+export const SEAL_SIZES = { row: 30, list: 48 } as const;
 
 /** Badges earned, of all there are. */
 export function badgeCount(earned: EarnedBadges): number {
