@@ -23,7 +23,7 @@ import type { ComponentType, ReactNode, Ref } from 'react';
 import type { GradedEvaluation } from '../engine/index.ts';
 import type { ConceptId, GuideEntryId, SpecTable } from '../guide/guide.ts';
 import type { BudgetUsage } from '../playback/series.ts';
-import type { BadgeId, ChapterAccess, EarnedBadges, LevelAccess, RunReward } from '../progression/index.ts';
+import type { BadgeId, ChapterAccess, EarnedBadges, LevelAccess, NinesTotal, RunReward } from '../progression/index.ts';
 import type { RevealState } from '../results/reveal.ts';
 import type {
   CheckSummary,
@@ -490,11 +490,43 @@ export interface CampaignMapProps {
   access: Readonly<Record<string, LevelAccess>>;
   /** Whether each chapter (by id) has enough nines to open. */
   chapterAccess: Readonly<Record<string, ChapterAccess>>;
+  /**
+   * Index of the selected level, whose details the page shows beside the map. Picking a stop (a click, or the arrow
+   * keys while the map has the focus) selects it; only `onOpen` enters a level.
+   */
+  selected: number;
+  onSelect(index: number): void;
+  /** Enter a level: Enter or a double-click on a stop. Called for open levels only. */
+  onOpen(index: number): void;
 }
 
-export interface BadgeShelfProps {
-  earned: EarnedBadges;
-  /** "p.3 · Pull the Plug", for where a badge was earned. */
+/** A rung of the career ladder: titles below the current one are earned, those above still ahead. */
+export interface CareerRung {
+  title: string;
+  state: 'earned' | 'current' | 'ahead';
+}
+
+/** The ID card on the contents page: the player's rank, the ladder, what earns the next promotion, nines and badges. */
+export interface ProfileCardProps {
+  /** Every title, first rung first: the starting title, then each written chapter's promotion. One is current. */
+  ladder: readonly CareerRung[];
+  /** What earns the next promotion, and how far into its chapter the player is. Null at the top of the ladder. */
+  next: {
+    title: string;
+    levelTitle: string;
+    levelNumber: number;
+    chapterTitle: string;
+    /** Levels of the chapter passed so far, and how many it has. */
+    passed: number;
+    total: number;
+  } | null;
+  /** Select the next promotion's level on the map. */
+  onSelectNext(): void;
+  nines: NinesTotal;
+  /** The next chapter still closed by nines, or null when every chapter is open. */
+  nextChapter: { number: number; title: string; needed: number; written: boolean } | null;
+  badges: EarnedBadges;
+  /** "p.3 Pull the Plug", for where a badge was earned. */
   levelLabel(levelId: string): string;
 }
 
@@ -620,8 +652,8 @@ export interface Theme {
   CampaignMap: ComponentType<CampaignMapProps>;
   /** Expected peak utilization, in the inspector and on canvas nodes while building. */
   UtilizationGauge: ComponentType<UtilizationGaugeProps>;
-  /** Badges earned and still to earn, beside the campaign map. */
-  BadgeShelf: ComponentType<BadgeShelfProps>;
+  /** The player's ID card on the contents page: rank, career ladder, next promotion, nines and badges. */
+  ProfileCard: ComponentType<ProfileCardProps>;
   marks: ThemeMarks;
   sounds: Readonly<Record<SoundCue, SoundSynth>>;
 }

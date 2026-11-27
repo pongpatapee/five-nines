@@ -3,13 +3,15 @@
  * seconds, so every piece of text on the way is short. Measured from what the game actually shows: the briefing card
  * as rendered (outside "more", without the numbers drawn), the all-hands bubbles, the mentor's callout on every known
  * wrong answer, and the debrief. Later chapters may keep their longer copy. The title page the game opens on is held to
- * the same spirit: a glance at the world, then one way on.
+ * the same spirit: a glance at the world, then one way on; so is the staff ID on the contents page.
  */
-import { CHAPTERS, evaluateDesign, getLevel, levelNumbers, type Level } from '@five-nines/sim';
+import { PROFILE_CARD } from '../src/theme/notebook/story.ts';
+import { CHAPTERS, evaluateDesign, getLevel, levelNumbers, type Grade, type Level } from '@five-nines/sim';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { BriefingCard, cast, failureStory, story, TitlePage } from '../src/theme/index.ts';
+import { campaignState, career, nextChapterTarget } from '../src/screens/campaign.ts';
+import { BriefingCard, cast, failureStory, ProfileCard, story, TitlePage } from '../src/theme/index.ts';
 
 const CHAPTER_1 = CHAPTERS[0]!;
 const LEVELS_1 = CHAPTER_1.levelIds.map((id) => [id, getLevel(id)!] as const);
@@ -26,6 +28,7 @@ const BUDGET = {
   debriefBullets: 3,
   debriefBullet: 30,
   titlePage: 28,
+  idCard: 55,
 };
 
 const memoOf = (level: Level) => story.memo(level.id, levelNumbers(level))!;
@@ -122,5 +125,40 @@ describe("the title page's word budget", () => {
     expect(text).toContain(story.company);
     if (playerTitle) expect(text).toContain(playerTitle);
     expect(words(text), text).toBeLessThanOrEqual(BUDGET.titlePage);
+  });
+});
+
+/** The staff ID's visible words as the contents page opens: rendered, without its art, screen-reader text or the badge list behind the seals. */
+function idCardWords(best: Readonly<Record<string, Grade>>): string {
+  const { ladder, next } = career(best);
+  const campaign = campaignState(best, false);
+  const html = renderToStaticMarkup(
+    createElement(ProfileCard, {
+      ladder,
+      next,
+      onSelectNext: () => {},
+      nines: campaign.nines,
+      nextChapter: nextChapterTarget(campaign),
+      badges: {},
+      levelLabel: (id: string) => id,
+    }),
+  );
+  return html
+    .replace(/<ul class="badge-shelf__list">[\s\S]*?<\/ul>/, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/g, ' ')
+    .replace(/<span class="visually-hidden">[^<]*<\/span>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z#0-9]+;/gi, "'");
+}
+
+describe("the staff ID's word budget", () => {
+  const pass = (chapters: number): Record<string, Grade> =>
+    Object.fromEntries(CHAPTERS.slice(0, chapters).flatMap((chapter) => chapter.levelIds.map((id) => [id, 'pass' as Grade])));
+
+  it.each([0, 1, 2, 3])(`shows at most ${BUDGET.idCard} words, the ladder's titles included, with %i chapters passed`, (chapters) => {
+    const text = idCardWords(pass(chapters));
+    expect(text).toContain(story.company);
+    expect(text).toContain(PROFILE_CARD.stamp);
+    expect(words(text), text).toBeLessThanOrEqual(BUDGET.idCard);
   });
 });

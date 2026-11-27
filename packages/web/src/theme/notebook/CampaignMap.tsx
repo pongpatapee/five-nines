@@ -1,5 +1,5 @@
 import { isWritten, type Grade, type Level } from '@five-nines/sim';
-import type { ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { capitalize, GRADE_LABELS } from '../../format.ts';
 import { MAX_NINES_PER_LEVEL, ninesForGrade, type ChapterAccess, type LevelAccess } from '../../progression/index.ts';
 import { routeHref } from '../../routing.ts';
@@ -27,15 +27,73 @@ const WASH: Record<ChapterWash, string> = {
   pink: 'var(--wash-pink)',
 };
 
+/** What a key does on a map stop: select another stop (in play order), open this one, or nothing. */
+export type StopKeyAction = { kind: 'select'; index: number } | { kind: 'open' } | null;
+
 /**
- * The contents page as a hand-drawn trail: the written chapters' levels (each a link), then the planned chapters as
- * locked, dashed placeholders. The trail is inked as far as the player has passed, pencilled beyond.
+ * The map's keys, as a list in play order: the arrows step to the previous or next page (the trail winds, so play
+ * order is the one order that reads sensibly in every direction), Home and End jump to the ends, Enter opens. Tab
+ * leaves the map, for the selected page's card and its Play button.
+ */
+export function stopKeyAction(key: string, index: number, count: number): StopKeyAction {
+  const to = (target: number): StopKeyAction => ({ kind: 'select', index: Math.min(count - 1, Math.max(0, target)) });
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+      return to(index + 1);
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      return to(index - 1);
+    case 'Home':
+      return to(0);
+    case 'End':
+      return to(count - 1);
+    case ' ':
+      return to(index);
+    case 'Enter':
+      return { kind: 'open' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The contents page as a hand-drawn trail: the written chapters' levels, then the planned chapters as locked, dashed
+ * placeholders. The trail is inked as far as the player has passed, pencilled beyond.
+ *
+ * The stops are a list to pick from, not links: a click (or the arrow keys) selects a page, and the card beside the
+ * map shows it, with its Play button. Enter or a double-click opens an open page directly. One stop is in the tab
+ * order at a time: the selected one.
  *
  * The map is drawn for 880 units across. Its frame scrolls sideways when the page is narrower than it can shrink to.
  */
-export function CampaignMap({ chapters, levels, best, peeked, nextUp, access, chapterAccess }: CampaignMapProps) {
+export function CampaignMap({
+  chapters,
+  levels,
+  best,
+  peeked,
+  nextUp,
+  access,
+  chapterAccess,
+  selected,
+  onSelect,
+  onOpen,
+}: CampaignMapProps) {
   const written = chapters.filter(isWritten);
   const planned = chapters.filter((chapter) => !isWritten(chapter));
+  const stops = useRef<(SVGGElement | null)[]>([]);
+  const isOpen = (i: number) => (access[levels[i]!.id] ?? { kind: 'open' }).kind === 'open';
+  const onKeyDown = (event: KeyboardEvent, i: number) => {
+    const action = stopKeyAction(event.key, i, levels.length);
+    if (!action) return;
+    event.preventDefault();
+    if (action.kind === 'open') {
+      if (isOpen(i)) onOpen(i);
+      return;
+    }
+    onSelect(action.index);
+    stops.current[action.index]?.focus();
+  };
   return (
     <div className="campaign-map">
       <div className="campaign-map__frame">
@@ -67,20 +125,31 @@ export function CampaignMap({ chapters, levels, best, peeked, nextUp, access, ch
 
           <LockedChapters titles={planned.map((chapter) => chapter.title)} firstNumber={written.length + 1} />
 
-          {levels.map((level, i) => (
-            <LevelStop
-              key={level.id}
-              level={level}
-              index={i}
-              at={LEVEL_SLOTS[i]!}
-              capstone={written.some((chapter) => chapter.capstoneId === level.id)}
-              grade={best[level.id]}
-              peeked={peeked?.[level.id] === true}
-              current={i === nextUp}
-              access={access[level.id] ?? { kind: 'open' }}
-              levelNumberOf={(id) => levels.findIndex((l) => l.id === id) + 1}
-            />
-          ))}
+          <g role="listbox" aria-label="Pages">
+            {levels.map((level, i) => (
+              <LevelStop
+                key={level.id}
+                stopRef={(element) => {
+                  stops.current[i] = element;
+                }}
+                level={level}
+                index={i}
+                at={LEVEL_SLOTS[i]!}
+                capstone={written.some((chapter) => chapter.capstoneId === level.id)}
+                grade={best[level.id]}
+                peeked={peeked?.[level.id] === true}
+                current={i === nextUp}
+                selected={i === selected}
+                access={access[level.id] ?? { kind: 'open' }}
+                levelNumberOf={(id) => levels.findIndex((l) => l.id === id) + 1}
+                onClick={() => onSelect(i)}
+                onDoubleClick={() => {
+                  if (isOpen(i)) onOpen(i);
+                }}
+                onKeyDown={(event) => onKeyDown(event, i)}
+              />
+            ))}
+          </g>
         </svg>
       </div>
 
@@ -151,6 +220,7 @@ function lockLabel(access: LevelAccess, levelNumberOf: (levelId: string) => numb
 }
 
 function LevelStop({
+  stopRef,
   level,
   index,
   at,
@@ -158,9 +228,14 @@ function LevelStop({
   grade,
   peeked,
   current,
+  selected,
   access,
   levelNumberOf,
+  onClick,
+  onDoubleClick,
+  onKeyDown,
 }: {
+  stopRef(element: SVGGElement | null): void;
   level: Level;
   index: number;
   at: XYPoint;
@@ -170,8 +245,13 @@ function LevelStop({
   /** The solution was seen before passing: a pencil note beside the page. */
   peeked: boolean;
   current: boolean;
+  /** The page shown beside the map: ringed in blue pen, and the stop in the tab order. */
+  selected: boolean;
   access: LevelAccess;
   levelNumberOf(levelId: string): number;
+  onClick(): void;
+  onDoubleClick(): void;
+  onKeyDown(event: KeyboardEvent): void;
 }) {
   const nines = ninesForGrade(grade);
   const status = grade === undefined ? 'not played yet' : grade === 'fail' ? 'not passed yet' : GRADE_LABELS[grade];
@@ -179,11 +259,20 @@ function LevelStop({
   const locked = access.kind !== 'open';
   const launch = capstone ? ` ${capitalize(NOTEBOOK_STORY.words.capstone)}: the chapter's capstone.` : '';
   const mark = capstone ? <CapstoneMark at={at} r={r} /> : null;
+  const option = {
+    ref: stopRef,
+    role: 'option',
+    'aria-selected': selected,
+    tabIndex: selected ? 0 : -1,
+    onClick,
+    onDoubleClick,
+    onKeyDown,
+  } as const;
   if (locked) {
-    // Still a link: the page explains what opens it. But it reads as closed on the map.
+    // Selectable like any other: the card beside the map says what opens it. But it reads as closed on the map.
     return (
-      <a
-        href={routeHref({ name: 'level', levelId: level.id })}
+      <g
+        {...option}
         className="map-stop map-stop--locked"
         data-grade="locked"
         aria-label={`Page ${index + 1}: ${level.title}. ${level.concept}.${launch}${lockLabel(access, levelNumberOf)}${current ? ' You are here.' : ''}`}
@@ -203,12 +292,12 @@ function LevelStop({
             next, once it opens
           </text>
         )}
-      </a>
+      </g>
     );
   }
   return (
-    <a
-      href={routeHref({ name: 'level', levelId: level.id })}
+    <g
+      {...option}
       className="map-stop"
       data-grade={grade ?? 'unplayed'}
       aria-label={`Page ${index + 1}: ${level.title}. ${level.concept}.${launch} ${status}, ${nines} of ${MAX_NINES_PER_LEVEL} nines.${peeked ? ` ${capitalize(NOTEBOOK_SCRIPT.giveUp.peekedNote)}.` : ''}${current ? ' You are here.' : ''}`}
@@ -255,7 +344,7 @@ function LevelStop({
           </text>
         </g>
       )}
-    </a>
+    </g>
   );
 }
 

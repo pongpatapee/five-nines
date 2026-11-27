@@ -170,6 +170,15 @@ The game opens on the notebook's cover, a glance at the world before the first p
 - **Motion.** The cover settles in and the bubble pops in, in under half a second, and neither waits for the other or holds up Enter. Both are off under `prefers-reduced-motion`.
 - **Narrow screens.** The cover's single column may shrink below its content; under 640px the elastic band and the side doodles drop, and under 400px the founder stands above his bubble. Checked at 320, 375 and 606px with no sideways scroll.
 
+### Contents page (built)
+
+`#/contents` (`screens/LevelSelect.tsx`) is one notebook page, and everything on it sits on that page at any width.
+
+- **The page.** The scrolling window (`.contents`) holds the page (`.contents__page`), which is at least as tall as the window and as tall as its content. The red margin rule is drawn on the page, so it runs the page's full height however far it scrolls; it used to be drawn on the window and stopped at the first screen, leaving what was below (the badges) off the page. On a phone the margin narrows. The map alone may scroll sideways, inside its own frame, below 640px. Checked at 1280, 1440 and 1568 wide and at 390 and 320 (measured in same-origin frames): nothing crosses the page's edges and the page never scrolls sideways.
+- **Layout.** The wordmark beside the staff ID, then the map beside the selected page's card. The ID wraps under the wordmark when both don't fit (about 1150px), and the card goes under the map below 1250px.
+- **Selecting, not entering.** The map's stops are a list to pick from (`role="listbox"`), not links. A click selects any page, passed, current or locked, and the card shows it: title, product and launch-day mark, concept, nines and best grade, badges first earned there, the requirements, and, for a locked page, who says what opens it. The card's button enters: "Play page N", or "Replay page N" once it has a grade. A locked page offers "Show page N first", which selects the page that opens it (or, behind a chapter's nines, a replay for more nines). Enter or a double-click on a stop enters an open page directly. On load the next page to play is selected (once all are passed, the earliest with nines still waiting). Keys: one stop is in the tab order, the selected one; the arrows step through the pages in play order, Home and End jump to the ends, and Tab moves on to the card. Selection lives in the screen, not the address: `#/contents` stays the one route.
+- **The staff ID** (`ProfileCard` in the theme contract; copy in `story.ts`, `PROFILE_CARD`). An Everything Labs ID clipped to the top of the page: the rank in big hand lettering with a small "Approved by Chad" stamp (his one appearance), the career ladder (Synergy Intern → 10x Engineer → Paradigm Architect → Chief Disruption Officer; earned rungs ticked, the rank ringed in highlighter, the rest in pencil), and the next promotion as a line that selects its page on the map ("Pass Flash Sale to become Chief Disruption Officer"), with a progress bar of the chapter's pages passed. Its footer holds the nines (and the next chapter they open) and the badges as a row of seals that opens onto the badge list. Everything is derived from the save as it is (`career` in `screens/campaign.ts`, over `progression/promotion.ts`): no new save fields. About 50 words, ladder included (budget 55, `test/word-budget.test.ts`).
+
 ### Play first (built for chapter 1)
 
 Players should reach the canvas and press Run within seconds, and learn each idea where it bites: after a failed run, on the canvas, in the debrief and in the field guide, not in a wall of briefing prose.
@@ -194,6 +203,7 @@ Players should reach the canvas and press Run within seconds, and learn each ide
 | The failure callout, on every known wrong answer | ≤ 25 words | 10 to 21 |
 | The debrief | ≤ 3 bullets of ≤ 30 words | 3 bullets, 21 to 30 words (was 3 to 5 paragraphs of up to 71) |
 | The title page, beyond "Five Nines" (rendered, buttons included, the sound toggle not) | ≤ 28 words | 26 or 27, by the player's title |
+| The staff ID on the contents page (rendered, the ladder's titles included, the badge list behind the seals not) | ≤ 55 words | 48 to 54, by rank |
 
 Plain American English, short and concrete; only the founder is funny. Later chapters may keep their longer copy until they get goal lines.
 
@@ -241,8 +251,8 @@ Pure functions in `packages/web/src/progression/`, over saved progress and run r
   - *Penny Pincher*: mastered for at most 80% of the budget.
   - *Five Nines Club*: mastered every level of a chapter.
   - *Napkin Wizard*: the estimate bonus (within 10%) on 3 levels.
-  The contents page shows earned and unearned badges with how to earn each; the grade card stamps new ones, handed over by a cast member.
-- **Promotions** (`progression/promotion.ts`): the player's title climbs once per written chapter, derived from best grades, never saved. The rule, in one place: a chapter promotes when its capstone is passed, or its last level when it has no capstone yet, so a future capstone takes over by data alone. Today: Everything Links (chapter 1), Bank Balance (chapter 2) and Flash Sale (chapter 3). The contents page shows the current title; the run that earns one ends its payout reveal with the founder handing it over, to a gong. The titles and scenes are the theme's (`story.promotions`).
+  The staff ID on the contents page shows every badge as a seal, inked or pencilled, and opens onto how to earn each; the grade card stamps new ones, handed over by a cast member.
+- **Promotions** (`progression/promotion.ts`): the player's title climbs once per written chapter, derived from best grades, never saved. The rule, in one place: a chapter promotes when its capstone is passed, or its last level when it has no capstone yet, so a future capstone takes over by data alone. Today: Everything Links (chapter 1), Bank Balance (chapter 2) and Flash Sale (chapter 3). `nextPromotion` names the next rung (always after the current title, so the ladder only climbs) and how many of its chapter's pages are passed. The contents page shows the title on the player's staff ID, with the ladder and the next step; the run that earns one ends its payout reveal with the founder handing it over, to a gong. The titles and scenes are the theme's (`story.promotions`).
 - **Cost as a second score.** The grade card shows the money left under budget, and the boss reacts to it.
 - **Saved progress** is versioned inside its key (`five-nines:v1`; version 2 adds badges, 3 peeks and kept designs, 4 the all-hands seen). A version 1 save loads intact and is awarded the badges its grades and estimates already earn. A save the build can't read is copied to `five-nines:unreadable-backup` before anything could overwrite it, and if that copy fails the game doesn't write at all.
 
@@ -321,7 +331,7 @@ Text in the notebook is at least 12px as rendered and 4.5:1 against its paper; `
 
 Lines are always worded from what actually happened: the game derives the situation (the level's first crash or spike, the check that failed), the theme only words it.
 
-**The theme boundary.** Everything style-specific (art, character names and lines, words such as "page" for a level, and all CSS, with raw colours only in its tokens) lives in one folder, `packages/web/src/theme/notebook/`. Screens reach it only through `theme/index.ts`, which selects it statically and exposes the slots of the `Theme` contract (`theme/contract.ts`): the cast script and speech bubble, the title page, the story script (products, memos, all-hands, promotions) and its all-hands page and memo note, component names and art, budget meter, postmortem card, grade card, campaign map, badge shelf, small marks and sounds. A new art style is a new folder implementing that contract, plus its favicon and font links in `index.html`. There is no runtime theme switching.
+**The theme boundary.** Everything style-specific (art, character names and lines, words such as "page" for a level, and all CSS, with raw colours only in its tokens) lives in one folder, `packages/web/src/theme/notebook/`. Screens reach it only through `theme/index.ts`, which selects it statically and exposes the slots of the `Theme` contract (`theme/contract.ts`): the cast script and speech bubble, the title page, the story script (products, memos, all-hands, promotions) and its all-hands page and memo note, component names and art, budget meter, postmortem card, grade card, campaign map, staff ID card, small marks and sounds. A new art style is a new folder implementing that contract, plus its favicon and font links in `index.html`. There is no runtime theme switching.
 
 ---
 

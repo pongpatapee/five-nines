@@ -196,16 +196,22 @@ export function SpeakerMark({ on }: { on: boolean }) {
   );
 }
 
+/** The glyph's size in the seal's 56-unit drawing: 16, grown on a small seal so it still renders at least 12px. */
+export function sealGlyphSize(size: number): number {
+  return Math.max(16, Math.ceil((12 * 56) / size));
+}
+
 /**
  * A badge as a rubber-stamp seal: a double ring with the badge's glyph. Earned seals are inked; ones still to earn
- * are a dashed pencil outline. Decorative: the badge's name is always written beside it.
+ * are a dashed pencil outline. Decorative: the badge's name is always written beside it, or in its row's label.
  */
+
 export function BadgeSeal({ glyph, earned, size = 56 }: { glyph: string; earned: boolean; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 56 56" aria-hidden className="badge-seal" data-earned={earned}>
       <circle cx={28} cy={28} r={25} className="badge-seal__ring" strokeDasharray={earned ? undefined : '4 3'} />
       <circle cx={28} cy={28} r={20} className="badge-seal__ring badge-seal__ring--inner" strokeDasharray={earned ? undefined : '3 3'} />
-      <text x={28} y={28} dy="0.35em" textAnchor="middle" className="badge-seal__glyph" style={{ fontSize: 16 }}>
+      <text x={28} y={28} dy="0.35em" textAnchor="middle" className="badge-seal__glyph" style={{ fontSize: sealGlyphSize(size) }}>
         {earned ? glyph : '?'}
       </text>
     </svg>

@@ -4,7 +4,6 @@
  * all in `styles/tokens.css`.
  */
 import type { Theme } from '../contract.ts';
-import { BadgeShelf } from './BadgeShelf.tsx';
 import { BudgetMeter } from './BudgetMeter.tsx';
 import { CampaignMap } from './CampaignMap.tsx';
 import { NOTEBOOK_SCRIPT } from './cast.ts';
@@ -18,6 +17,7 @@ import { COMPONENT_NAMES } from './names.ts';
 import { NapkinWorking } from './NapkinWorking.tsx';
 import { NumbersBox, numbersText } from './numbers.tsx';
 import { PostmortemCard } from './PostmortemCard.tsx';
+import { ProfileCard } from './ProfileCard.tsx';
 import { Shell } from './Shell.tsx';
 import { NOTEBOOK_STORY } from './story.ts';
 import { AllHands, BriefingCard } from './Story.tsx';
@@ -66,7 +66,7 @@ export const notebookTheme: Theme = {
   HintLadderView,
   CampaignMap,
   UtilizationGauge,
-  BadgeShelf,
+  ProfileCard,
   marks: {
     Arrow: HandArrow,
     Checkbox: HandBox,

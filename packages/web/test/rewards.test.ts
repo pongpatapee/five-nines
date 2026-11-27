@@ -130,14 +130,22 @@ describe('locks and badges in the notebook', () => {
     expect(cast.badges.pennyPincher.how).toContain('80%');
   });
 
-  it('shows earned and unearned badges on the shelf', () => {
+  it('shows earned and unearned badges on the ID card, with how to earn each', () => {
     const html = renderToStaticMarkup(
-      createElement(theme.BadgeShelf, { earned: { nPlusOne: { levelId: '03' } }, levelLabel: (id: string) => `page ${id}` }),
+      createElement(theme.ProfileCard, {
+        ladder: [{ title: 'Intern', state: 'current' }],
+        next: null,
+        onSelectNext() {},
+        nines: { earned: 0, total: 55 },
+        nextChapter: null,
+        badges: { nPlusOne: { levelId: '03' } },
+        levelLabel: (id: string) => `page ${id}`,
+      }),
     );
-    expect(html).toContain('1 / 5');
+    expect(html).toMatch(/1 \/ 5<\/b> badges/);
     expect(html).toContain('Earned on page 03.');
     expect(html).toContain(cast.badges.rightSized.how);
-    expect(html.match(/data-earned="true"/g)?.length).toBe(2); // the list item and its seal
+    expect(html.match(/data-earned="true"/g)?.length).toBe(3); // the seal in the row, and the list item and its seal
   });
 
   it('draws locked stops on the map with why they are locked', () => {
@@ -149,6 +157,9 @@ describe('locks and badges in the notebook', () => {
         nextUp: 0,
         access: { [LEVELS[1]!.id]: { kind: 'previousLevel', levelId: LEVELS[0]!.id } },
         chapterAccess: { 'growing-pains': { kind: 'locked', needed: 10, have: 0 } },
+        selected: 0,
+        onSelect() {},
+        onOpen() {},
       }),
     );
     expect(html).toContain('Locked: pass page 1 first.');

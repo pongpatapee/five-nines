@@ -10,7 +10,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BadgeSeal } from '../src/theme/notebook/ink.tsx';
-import { BADGE_GLYPHS } from '../src/theme/notebook/BadgeShelf.tsx';
+import { BADGE_GLYPHS, SEAL_SIZES } from '../src/theme/notebook/BadgeShelf.tsx';
 import { MAP_SIZE } from '../src/theme/notebook/mapLayout.ts';
 
 const dir = join(import.meta.dirname, '../src/theme/notebook/styles');
@@ -87,10 +87,32 @@ const ZONES = ['var(--healthy)', 'var(--busy)', 'var(--failing)'];
 
 const TEXT: Audit[] = [
   // Rewards and progression.
-  { selector: '.contents__target', on: ['var(--paper)'], colors: ['var(--text)'] },
+  // The staff ID on the contents page: the band, the rank, the ladder, the next promotion, nines and badges.
+  { selector: '.id-card__band', on: ['var(--blue-pen-strong)'] },
+  { selector: '.id-card__label', on: ['var(--paper-card)'] },
+  { selector: '.id-card__rank', on: ['var(--paper-card)'] },
+  { selector: '.id-card__stamp', on: ['var(--paper-card)'] },
+  { selector: '.id-card__rung', on: ['var(--paper-card)'] },
+  { selector: ".id-card__rung[data-state='ahead']", on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.id-card__next-step', on: ['var(--paper-card)'] },
+  { selector: '.id-card__next-step:hover', on: ['var(--paper-card)'], inheritsSize: 'var(--text-lg)' },
+  { selector: '.id-card__progress-text', on: ['var(--paper-card)'] },
+  { selector: '.id-card__nines', on: ['var(--paper-card)'] },
+  { selector: '.id-card__count', on: ['var(--paper-card)'], colors: ['var(--text)'] },
+  { selector: '.id-card__opens', on: ['var(--paper-card)'] },
+  { selector: '.id-card__how', on: ['var(--paper-card)'] },
+  // The selected page's card: its record.
+  { selector: '.index-card__status', on: ['var(--paper-card)'] },
+  ...['mastered', 'star', 'pass', 'fail', 'locked', 'unplayed'].map((grade) => ({
+    selector: `.index-card__status[data-grade='${grade}']`,
+    on: ['var(--paper-card)'],
+    inheritsSize: 'var(--text-md)',
+  })),
+  { selector: '.index-card__peeked', on: ['var(--paper-card)'] },
+  { selector: '.index-card__badges', on: ['var(--paper-card)'] },
+  { selector: '.index-card__badges-label', on: ['var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
   { selector: '.sound-toggle__state', on: ['var(--paper)', 'var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
   { selector: ".sound-toggle[data-on='true'] .sound-toggle__state", on: ['var(--paper)', 'var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
-  { selector: '.badge-shelf__count', on: ['var(--paper-card)'] },
   { selector: '.badge-shelf__name', on: ['var(--paper-card)'], colors: ['var(--text)'] },
   { selector: '.badge-shelf__how', on: ['var(--paper-card)'] },
   { selector: ".badge-shelf__badge[data-earned='true'] .badge-shelf__how", on: ['var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
@@ -179,8 +201,6 @@ const TEXT: Audit[] = [
   { selector: '.memo__sticky-from', on: ['var(--sticky)'] },
   { selector: '.level-product', on: ['var(--paper)', 'var(--paper-card)'] },
   { selector: '.capstone-mark', on: ['var(--paper)', 'var(--paper-card)'] },
-  { selector: '.contents__title-label', on: ['var(--paper)'] },
-  { selector: '.contents__job-title', on: ['var(--paper)', 'var(--highlighter-green)'] },
   { selector: '.map-text--capstone', on: ['var(--paper)', 'var(--paper-card)'], scale: MAP_SCALE },
   { selector: '.map-text--all-hands', on: ['var(--paper)'], scale: MAP_SCALE },
   { selector: '.grade-card__promotion-title', on: ['var(--paper-card)'] },
@@ -246,12 +266,12 @@ describe('legibility of the rewards and chapter 3 elements', () => {
     expect(contrast(ring, 'var(--paper-card)')).toBeGreaterThanOrEqual(3);
   });
 
-  it('draws badge glyphs at least 12px at the smallest seal', () => {
+  it.each([48, ...Object.values(SEAL_SIZES)])('draws badge glyphs at least 12px on a %ipx seal', (size) => {
     for (const glyph of Object.values(BADGE_GLYPHS)) {
-      const html = renderToStaticMarkup(createElement(BadgeSeal, { glyph, earned: true, size: 48 }));
+      const html = renderToStaticMarkup(createElement(BadgeSeal, { glyph, earned: true, size }));
       const fontSize = Number(/font-size:(\d+(?:\.\d+)?)/.exec(html)![1]);
       const viewBox = Number(/viewBox="0 0 (\d+)/.exec(html)![1]);
-      expect(fontSize * (48 / viewBox), glyph).toBeGreaterThanOrEqual(12);
+      expect(fontSize * (size / viewBox), glyph).toBeGreaterThanOrEqual(12);
     }
   });
 

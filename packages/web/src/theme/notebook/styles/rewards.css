@@ -44,49 +44,12 @@
   flex: none;
 }
 
-/* ------------------------------------------------------------------ contents: nines target and badges */
-
-.contents__progress-row .contents__sound {
-  margin-left: auto;
-}
-
-.contents__target {
-  font-size: var(--text-md);
-  color: var(--text);
-}
-
-.contents__side {
-  display: grid;
-  gap: var(--space-6);
-  align-content: start;
-}
-
-.badge-shelf {
-  padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--paper-edge);
-  background: var(--paper-card);
-  box-shadow: var(--shadow-paper);
-  transform: rotate(-0.4deg);
-}
-
-.badge-shelf__title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  font-size: var(--text-hand-lg);
-  line-height: 1.1;
-}
-
-.badge-shelf__count {
-  font-family: var(--font-sans);
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: var(--text-muted);
-}
+/* ------------------------------------------------------------------ contents: the badge list, behind the ID card's seals */
 
 .badge-shelf__list {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: var(--space-3) var(--space-5);
   margin: var(--space-3) 0 0;
   padding: 0;
   list-style: none;

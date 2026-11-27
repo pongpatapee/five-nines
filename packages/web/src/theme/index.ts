@@ -31,7 +31,7 @@ export const {
   HintLadderView,
   CampaignMap,
   UtilizationGauge,
-  BadgeShelf,
+  ProfileCard,
   marks,
 } = theme;
 

@@ -21,6 +21,7 @@ import {
   runReward,
   currentPromotionId,
   earnedPromotionIds,
+  nextPromotion,
   promotionLevelId,
 } from '../src/progression/index.ts';
 
@@ -290,6 +291,21 @@ describe('promotions', () => {
     const after = { best: { ...before.best, cap: 'pass' } as Record<string, Grade>, badges: {} };
     expect(runReward(chapters, 'cap', before, after).promotedChapterIds).toEqual(['one']);
     expect(runReward(chapters, 'cap', after, { ...after, best: { ...after.best, cap: 'mastered' } }).promotedChapterIds).toEqual([]);
+  });
+
+  it('names the next promotion: the chapter after the current title, its level, and how far in', () => {
+    expect(nextPromotion(chapters, {})).toEqual({ chapterId: 'one', levelId: 'cap', passed: 0, total: 3 });
+    expect(nextPromotion(chapters, { a: 'pass', b: 'fail' })).toEqual({ chapterId: 'one', levelId: 'cap', passed: 1, total: 3 });
+    expect(nextPromotion(chapters, { a: 'star', b: 'pass', cap: 'pass', d: 'mastered' })).toEqual({
+      chapterId: 'two',
+      levelId: 'e',
+      passed: 1,
+      total: 2,
+    });
+    // The top of the ladder: no chapter after the last that promotes (an unwritten one never does).
+    expect(nextPromotion(chapters, { cap: 'pass', e: 'pass' })).toBeNull();
+    // Out of order (unlock all): the ladder only climbs, so the next rung is after the current title.
+    expect(nextPromotion(chapters, { e: 'pass' })).toBeNull();
   });
 
   it('promotes at the end of every written chapter of the real campaign: Links ends chapter 1', () => {

@@ -237,6 +237,33 @@ export const TITLE_PAGE = {
   contents: 'Contents',
 } as const;
 
+/**
+ * The ID card on the contents page: the player's rank, the ladder, and what earns the next promotion. A glance, like
+ * the title page: about 45 words beside the titles themselves (`test/word-budget.test.ts`). Chad's one appearance is
+ * the stamp.
+ */
+export const PROFILE_CARD = {
+  /** On the card's band, after the company. */
+  kind: 'Staff ID',
+  rank: 'Rank',
+  stamp: 'Approved by Chad',
+  ladder: 'Career ladder',
+  next: 'Next promotion',
+  nextStep: (levelTitle: string, title: string) => `Pass ${levelTitle} to become ${title}`,
+  progress: (chapterTitle: string, passed: number, total: number) => `${chapterTitle}: ${passed} of ${total} pages passed`,
+  /** In place of the next promotion, at the top of the ladder. */
+  top: 'Top of the ladder. Every nine still counts.',
+  nines: 'nines',
+  /** Under the nines: the next chapter they open. */
+  opens: (chapterNumber: number, needed: number, written: boolean) =>
+    `Ch. ${chapterNumber} opens at ${needed}${written ? '' : ' (coming soon)'}`,
+  badges: 'badges',
+  /** The toggle for the badge list behind the seals. */
+  howToEarn: 'how to earn',
+  /** Screen-reader words for a rung. */
+  rungState: { earned: 'earned', current: 'your rank', ahead: 'ahead' },
+} as const;
+
 function memo(levelId: string, numbers: LevelNumbers): LevelMemo | null {
   const story = LEVELS[levelId];
   return story

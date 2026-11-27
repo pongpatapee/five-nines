@@ -1,0 +1,158 @@
+/**
+ * The contents page: picking a page on the map (selection, not entry), the page selected on load, and the staff ID's
+ * career ladder and next promotion, derived from best grades alone.
+ */
+import { CHAPTERS, LEVELS, type Grade } from '@five-nines/sim';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { campaignState, career, defaultSelection, nextChapterTarget } from '../src/screens/campaign.ts';
+import { story, theme } from '../src/theme/index.ts';
+import { stopKeyAction } from '../src/theme/notebook/CampaignMap.tsx';
+import { PROFILE_CARD } from '../src/theme/notebook/story.ts';
+
+const idOf = (title: string) => LEVELS.find((level) => level.title === title)!.id;
+const passed = (...titles: string[]): Record<string, Grade> => Object.fromEntries(titles.map((title) => [idOf(title), 'pass']));
+const CHAPTER_1 = ['Hello, Traffic', 'Scale Out', 'Pull the Plug', 'Everything Links'];
+const CHAPTER_2 = ['Read All About It', 'Cache Miss', 'Bank Balance'];
+const CHAPTER_3 = ['The Write Wall', 'Thundering Herd', 'Stale Prices', 'Flash Sale'];
+const LADDER = ['Synergy Intern', '10x Engineer', 'Paradigm Architect', 'Chief Disruption Officer'];
+
+describe('selecting a page on the map', () => {
+  it('steps through the pages in play order with the arrows, and stops at the ends', () => {
+    expect(stopKeyAction('ArrowRight', 3, 11)).toEqual({ kind: 'select', index: 4 });
+    expect(stopKeyAction('ArrowDown', 3, 11)).toEqual({ kind: 'select', index: 4 });
+    expect(stopKeyAction('ArrowLeft', 3, 11)).toEqual({ kind: 'select', index: 2 });
+    expect(stopKeyAction('ArrowUp', 0, 11)).toEqual({ kind: 'select', index: 0 });
+    expect(stopKeyAction('ArrowRight', 10, 11)).toEqual({ kind: 'select', index: 10 });
+    expect(stopKeyAction('Home', 7, 11)).toEqual({ kind: 'select', index: 0 });
+    expect(stopKeyAction('End', 2, 11)).toEqual({ kind: 'select', index: 10 });
+  });
+
+  it('opens with Enter, and leaves Tab and other keys alone', () => {
+    expect(stopKeyAction('Enter', 5, 11)).toEqual({ kind: 'open' });
+    expect(stopKeyAction('Tab', 5, 11)).toBeNull();
+    expect(stopKeyAction('a', 5, 11)).toBeNull();
+  });
+
+  it('draws the stops as a list to pick from, not links, with only the selected one in the tab order', () => {
+    const html = renderToStaticMarkup(
+      createElement(theme.CampaignMap, {
+        chapters: CHAPTERS,
+        levels: LEVELS,
+        best: passed('Hello, Traffic'),
+        nextUp: 1,
+        access: {},
+        chapterAccess: {},
+        selected: 0,
+        onSelect() {},
+        onOpen() {},
+      }),
+    );
+    expect(html).toContain('role="listbox"');
+    expect(html.match(/role="option"/g)).toHaveLength(LEVELS.length);
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-selected="true" tabindex="0"[^>]*aria-label="Page 1: Hello, Traffic/);
+    // The only links left on the map are the all-hands, never a level.
+    expect(html).not.toContain('href="#/level/');
+  });
+
+  it('selects the next page to play when the contents opens', () => {
+    expect(defaultSelection(campaignState({}, false))).toBe(0);
+    expect(defaultSelection(campaignState(passed(...CHAPTER_1), false))).toBe(LEVELS.findIndex((l) => l.title === 'Read All About It'));
+  });
+
+  it('once every page is passed, selects the earliest with nines still waiting', () => {
+    const all: Record<string, Grade> = Object.fromEntries(LEVELS.map((level) => [level.id, 'mastered']));
+    expect(defaultSelection(campaignState(all, false))).toBe(0);
+    expect(defaultSelection(campaignState({ ...all, [idOf('Cache Miss')]: 'pass' }, false))).toBe(LEVELS.findIndex((l) => l.title === 'Cache Miss'));
+  });
+});
+
+describe('the career ladder', () => {
+  const states = (best: Record<string, Grade>) => career(best).ladder.map((rung) => rung.state);
+
+  it('climbs from Synergy Intern to Chief Disruption Officer, one rung a written chapter', () => {
+    expect(career({}).ladder.map((rung) => rung.title)).toEqual(LADDER);
+  });
+
+  it('marks the rank, ticks the rungs below and keeps the rest ahead', () => {
+    expect(states({})).toEqual(['current', 'ahead', 'ahead', 'ahead']);
+    expect(states(passed(...CHAPTER_1))).toEqual(['earned', 'current', 'ahead', 'ahead']);
+    expect(states(passed(...CHAPTER_1, ...CHAPTER_2))).toEqual(['earned', 'earned', 'current', 'ahead']);
+    expect(states(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3))).toEqual(['earned', 'earned', 'earned', 'current']);
+  });
+
+  it('names what earns the next promotion, by the rule in progression/promotion.ts', () => {
+    expect(career({}).next).toMatchObject({
+      title: '10x Engineer',
+      levelTitle: 'Everything Links',
+      levelNumber: 4,
+      chapterTitle: 'Getting Online',
+      passed: 0,
+      total: 4,
+    });
+    expect(career(passed('Hello, Traffic', 'Scale Out')).next).toMatchObject({ levelTitle: 'Everything Links', passed: 2, total: 4 });
+    // No capstone in chapter 2 yet: its last page promotes.
+    expect(career(passed(...CHAPTER_1, 'Read All About It')).next).toMatchObject({
+      title: 'Paradigm Architect',
+      levelTitle: 'Bank Balance',
+      passed: 1,
+      total: 3,
+    });
+    expect(career(passed(...CHAPTER_1, ...CHAPTER_2)).next).toMatchObject({ title: 'Chief Disruption Officer', levelTitle: 'Flash Sale' });
+    expect(career(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3)).next).toBeNull();
+  });
+
+  it("points the next step at the promotion level's place on the map", () => {
+    const next = career(passed(...CHAPTER_1, ...CHAPTER_2)).next!;
+    expect(LEVELS[next.levelIndex]!.title).toBe('Flash Sale');
+    expect(next.levelNumber).toBe(next.levelIndex + 1);
+  });
+
+  it('agrees with the title shown everywhere else', () => {
+    for (const best of [{}, passed(...CHAPTER_1), passed(...CHAPTER_1, ...CHAPTER_2)]) {
+      const rank = career(best).ladder.find((rung) => rung.state === 'current')!.title;
+      expect([story.startingTitle, ...Object.values(story.promotions).map((p) => p.title)]).toContain(rank);
+    }
+  });
+
+  it('names the next chapter closed by nines', () => {
+    expect(nextChapterTarget(campaignState({}, false))).toEqual({ number: 2, title: 'Growing Pains', needed: 13, written: true });
+    expect(nextChapterTarget(campaignState({}, true))).toBeNull();
+  });
+});
+
+describe('the staff ID card', () => {
+  const render = (best: Record<string, Grade>, onSelectNext = () => {}) => {
+    const { ladder, next } = career(best);
+    return renderToStaticMarkup(
+      createElement(theme.ProfileCard, {
+        ladder,
+        next,
+        onSelectNext,
+        nines: { earned: 12, total: 55 },
+        nextChapter: { number: 2, title: 'Growing Pains', needed: 13, written: true },
+        badges: {},
+        levelLabel: (id: string) => id,
+      }),
+    );
+  };
+
+  it('shows the rank as its heading, the whole ladder, and the next step as a button', () => {
+    const html = render(passed(...CHAPTER_1));
+    expect(html).toMatch(/<h2[^>]*>10x Engineer<\/h2>/);
+    for (const title of LADDER) expect(html).toContain(title);
+    expect(html).toMatch(/<button[^>]*>.*Pass Bank Balance to become Paradigm Architect/);
+    expect(html).toContain(PROFILE_CARD.stamp);
+    expect(html).toMatch(/role="progressbar"[^>]*aria-valuemax="3" aria-valuenow="0"/);
+    expect(html).toContain('Ch. 2 opens at 13');
+  });
+
+  it('says so at the top of the ladder, with no next step', () => {
+    const html = render(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3));
+    expect(html).toContain(PROFILE_CARD.top);
+    expect(html).not.toContain('role="progressbar"');
+  });
+});

@@ -138,6 +138,9 @@ describe('what the player is told', () => {
         nextUp: 1,
         access: { [L1]: { kind: 'open' }, [L2]: { kind: 'open' } },
         chapterAccess: {},
+        selected: 0,
+        onSelect() {},
+        onOpen() {},
       }),
     );
     expect(html.match(/map-text--peek/g)).toHaveLength(1);

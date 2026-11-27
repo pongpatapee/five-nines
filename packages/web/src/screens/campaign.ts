@@ -1,11 +1,13 @@
 /** The campaign's state for screens: best grades, what's open, and where the player is. */
-import { CHAPTERS, LEVELS, type Grade } from '@five-nines/sim';
+import { CHAPTERS, isWritten, LEVELS, type Grade, type Level } from '@five-nines/sim';
 import { useMemo } from 'react';
 import {
   chapterAccess,
   currentPromotionId,
   devUnlockAll,
+  chapterThreshold,
   levelAccess,
+  nextPromotion,
   nextUpLevelId,
   ninesTotal,
   type ChapterAccess,
@@ -13,7 +15,7 @@ import {
   type NinesTotal,
 } from '../progression/index.ts';
 import { useBestGrades } from '../state/index.ts';
-import { story } from '../theme/index.ts';
+import { story, type CareerRung, type ProfileCardProps } from '../theme/index.ts';
 
 /** Read once: the address's query string doesn't change while the game runs (routes live in the hash). */
 export const UNLOCK_ALL = devUnlockAll();
@@ -64,4 +66,65 @@ export function playerTitle(best: Readonly<Record<string, Grade>>): string {
  */
 export function hasStarted(best: Readonly<Record<string, Grade>>, seenAllHands: Readonly<Record<string, true>>): boolean {
   return Object.keys(best).length > 0 || Object.keys(seenAllHands).length > 0;
+}
+
+/** The earliest open level not yet mastered: where more nines are waiting. Null when there's none. */
+export function replaySuggestion({ access, best }: CampaignState): { level: Level; index: number } | null {
+  const index = LEVELS.findIndex((level) => access[level.id]?.kind === 'open' && best[level.id] !== undefined && best[level.id] !== 'mastered');
+  return index === -1 ? null : { level: LEVELS[index]!, index };
+}
+
+/**
+ * The page selected when the contents opens: the next to play; once every page is passed, the earliest with nines
+ * still waiting; else the first.
+ */
+export function defaultSelection(campaign: CampaignState): number {
+  return campaign.nextUp ?? replaySuggestion(campaign)?.index ?? 0;
+}
+
+/** The player's career for the profile card: every title with where the player stands, and what earns the next. */
+export interface Career {
+  ladder: CareerRung[];
+  /** The next promotion, with the index into `LEVELS` of the level that earns it. Null at the top of the ladder. */
+  next: (NonNullable<ProfileCardProps['next']> & { levelIndex: number }) | null;
+}
+
+/**
+ * The ladder is the starting title, then each written chapter's promotion that the theme names, in campaign order.
+ * The current rung is the latest promotion earned (`progression/promotion.ts`); rungs below it are earned.
+ */
+export function career(best: Readonly<Record<string, Grade>>): Career {
+  const chapters = CHAPTERS.filter((chapter) => isWritten(chapter) && story.promotions[chapter.id]);
+  const promoted = currentPromotionId(CHAPTERS, best);
+  const current = promoted === null ? 0 : chapters.findIndex((chapter) => chapter.id === promoted) + 1;
+  const titles = [story.startingTitle, ...chapters.map((chapter) => story.promotions[chapter.id]!.title)];
+  const ladder = titles.map((title, i): CareerRung => ({
+    title,
+    state: i < current ? 'earned' : i === current ? 'current' : 'ahead',
+  }));
+
+  const step = nextPromotion(CHAPTERS, best);
+  const promotion = step ? story.promotions[step.chapterId] : undefined;
+  const levelIndex = step ? LEVELS.findIndex((level) => level.id === step.levelId) : -1;
+  if (!step || !promotion || levelIndex === -1) return { ladder, next: null };
+  return {
+    ladder,
+    next: {
+      title: promotion.title,
+      levelTitle: LEVELS[levelIndex]!.title,
+      levelNumber: levelIndex + 1,
+      chapterTitle: CHAPTERS.find((chapter) => chapter.id === step.chapterId)!.title,
+      passed: step.passed,
+      total: step.total,
+      levelIndex,
+    },
+  };
+}
+
+/** The next chapter still closed by nines, and what opens it. Null when every chapter is open. */
+export function nextChapterTarget({ chapterAccess }: CampaignState): ProfileCardProps['nextChapter'] {
+  const index = CHAPTERS.findIndex((chapter) => chapterAccess[chapter.id]?.kind === 'locked');
+  if (index === -1) return null;
+  const chapter = CHAPTERS[index]!;
+  return { number: index + 1, title: chapter.title, needed: chapterThreshold(chapter.id), written: isWritten(chapter) };
 }
