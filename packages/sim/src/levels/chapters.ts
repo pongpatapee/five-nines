@@ -34,7 +34,12 @@ export const CHAPTERS: readonly Chapter[] = checkChapters([
     title: 'Hypergrowth',
     levelIds: ['07-the-write-wall', '08-thundering-herd', '09-stale-prices', '10-flash-sale'],
   },
-  { id: 'worldwide', title: 'Worldwide', levelIds: [] },
+  {
+    id: 'worldwide',
+    title: 'Worldwide',
+    levelIds: ['12-around-the-world', '13-closer-to-home', '14-lights-out', '15-everything-tube'],
+    capstoneId: '15-everything-tube',
+  },
 ]);
 
 /** Whether a chapter has playable levels. */

@@ -11,13 +11,13 @@ import { ComponentKindSchema } from '../src/schema.ts';
 import { validateDesign } from '../src/validate.ts';
 
 describe('level catalogue', () => {
-  it('offers every catalog kind in some level, except blob storage, which waits for its first level', () => {
+  it('offers every catalog kind in some level', () => {
     const unused = ComponentKindSchema.options.filter((kind) => !COMPONENTS_IN_CAMPAIGN.includes(kind));
-    expect(unused).toEqual(['blobStorage']);
+    expect(unused).toEqual([]);
   });
 
-  it('turns blob storage away in every level', () => {
-    for (const level of LEVELS) {
+  it('turns blob storage away in every level that has no media', () => {
+    for (const level of LEVELS.filter((level) => !level.workload.media)) {
       const issues = validateDesign(
         { nodes: [{ id: 'bucket', kind: 'blobStorage' }], edges: [{ from: 'clients', to: 'bucket' }] },
         level,
@@ -34,7 +34,7 @@ describe('level catalogue', () => {
 
   it('ends a chapter on its capstone, when it has one', () => {
     const withCapstone = CHAPTERS.filter((chapter) => chapter.capstoneId !== undefined);
-    expect(withCapstone.map((chapter) => chapter.id)).toEqual(['getting-online']);
+    expect(withCapstone.map((chapter) => chapter.id)).toEqual(['getting-online', 'worldwide']);
     for (const chapter of withCapstone) {
       expect(chapter.levelIds.at(-1)).toBe(chapter.capstoneId);
       expect(isCapstone(CHAPTERS, chapter.capstoneId!)).toBe(true);

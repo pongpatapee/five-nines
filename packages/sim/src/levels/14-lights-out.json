@@ -1,0 +1,140 @@
+{
+  "id": "14-lights-out",
+  "title": "Lights Out",
+  "concept": "Regional failover",
+  "briefing": [
+    "Launch week: up to 8,000 requests a second, 10 ms of CPU each. 55% from North America, 45% from Europe. Answers within 200 ms (p99).",
+    "At some point the busiest region goes dark: every server in it stops answering. Viewers there must be served from the other one.",
+    "DNS takes a region out after 3 failed health checks in a row. Until then it keeps sending viewers there."
+  ],
+  "debrief": [
+    "When a region goes dark, everyone lands on the survivor. Europe sized for its own 45% gets all 8,000 requests: 80 vCPUs of work.",
+    "DNS needs 3 failed checks to notice: 30 to 90 seconds of viewers sent into the dark. Retrying in the other region hides it, at the price of a trip across the Atlantic.",
+    "In an interview: every region needs room for the traffic of the one it backs up, health checks decide how fast you fail over, and clients should retry somewhere else."
+  ],
+  "components": ["appServer", "loadBalancer", "dns"],
+  "durationSec": 180,
+  "seed": 1414,
+  "workload": {
+    "cpuMsPerRequest": 10,
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 3000 },
+      { "atSec": 15, "rps": 8000 },
+      { "atSec": 180, "rps": 8000 }
+    ],
+    "regions": {
+      "offered": ["us-east-1", "eu-west-1"],
+      "users": [
+        { "near": "us-east-1", "share": 0.55 },
+        { "near": "eu-west-1", "share": 0.45 }
+      ]
+    }
+  },
+  "events": [{ "atSec": 63, "kind": "regionOutage", "target": { "pick": "busiest" } }],
+  "requirements": { "p99Ms": 200, "budgetUsdPerMonth": 6000 },
+  "estimate": { "quantity": "busyVcpusAtPeak", "answer": 80 },
+  "solutions": [
+    {
+      "name": "A survivor that can carry everyone, with retries",
+      "explanation": "Four xlarge servers in us-east-1 for its own viewers, six in eu-west-1 so it can carry all 80 vCPUs alone. Retries send refused requests across the Atlantic until DNS notices.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns", "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 4, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 6, "region": "eu-west-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "Either region can carry everyone",
+      "explanation": "Six xlarge servers in each region, fast health checks and retries: whichever goes dark, the other has room. It costs more, and still fits.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns", "healthCheckIntervalSec": 10, "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 6, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 6, "region": "eu-west-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "One region",
+      "explanation": "Enough servers for everyone, all in us-east-1. When it goes dark, nothing is left.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer" },
+          { "id": "app", "kind": "appServer", "size": "xlarge", "instances": 7 }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "app" }
+        ]
+      },
+      "expectedFailure": ["availability"]
+    },
+    {
+      "name": "Two regions without room to spare",
+      "explanation": "Each region sized for its own viewers. When us-east-1 goes dark, eu-west-1's 48 vCPUs face 80 vCPUs of work.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns", "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 4, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "eu-west-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    },
+    {
+      "name": "Room to spare, no retries",
+      "explanation": "Europe can carry everyone, but DNS takes up to 90 seconds to stop sending North America into the dark. Over a quarter of requests fail meanwhile.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns" },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 4, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 6, "region": "eu-west-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" }
+        ]
+      },
+      "expectedFailure": ["availability"]
+    }
+  ]
+}
