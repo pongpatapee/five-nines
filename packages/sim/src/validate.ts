@@ -1,4 +1,5 @@
 import { CLIENTS_ID, COMPONENT_LABELS } from './catalog.ts';
+import { connectionContext, kindRefusal, PAYMENT_KINDS, type Endpoint } from './connections.ts';
 import { topologicalOrder } from './graph.ts';
 import type { Design, Edge, Level, NodeSpec } from './schema.ts';
 
@@ -51,12 +52,15 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
     }
   }
 
+  const context = connectionContext(level);
   const edges: Edge[] = [];
   const seen = new Set<string>();
   for (const edge of design.edges) {
     const label = `${edge.from} → ${edge.to}`;
     if (edge.to === CLIENTS_ID) {
-      report('error', 'edge_into_clients', `Nothing can send traffic back to the clients (${label}).`);
+      const from: { id: string; kind: Endpoint } = { id: edge.from, kind: byId.get(edge.from)?.kind ?? 'clients' };
+      const refusal = kindRefusal(from, { id: edge.to, kind: 'clients' }, context);
+      report('error', refusal!.code, refusal!.message);
       continue;
     }
     if ((edge.from !== CLIENTS_ID && !byId.has(edge.from)) || !byId.has(edge.to)) {
@@ -78,15 +82,8 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
 
   const entries = edges.filter((edge) => edge.from === CLIENTS_ID);
   for (const entry of entries) {
-    const kind = byId.get(entry.to)!.kind;
-    if (kind !== 'appServer' && kind !== 'loadBalancer') {
-      report(
-        'error',
-        'entry_not_allowed',
-        `The clients can't talk to ${label(kind)} directly. Requests go to an app server (or a load balancer) first.`,
-        entry.to,
-      );
-    }
+    const refusal = kindRefusal({ id: CLIENTS_ID, kind: 'clients' }, byId.get(entry.to)!, context);
+    if (refusal) report('error', refusal.code, refusal.message, entry.to);
   }
   if (entries.length === 0) {
     report('error', 'no_entry', 'Connect the clients to a component so traffic has somewhere to go.');
@@ -117,39 +114,29 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
     report('error', 'multiple_providers', `${extra.id} is a second payment provider. There's only one, and its rate limit is shared.`, extra.id);
   }
 
-  const hasData = level.workload.data !== undefined;
-  const hasPayments = level.workload.payments !== undefined;
+  const hasData = context.data;
+  const hasPayments = context.payments;
   for (const node of byId.values()) {
     const outgoing = internal.filter((edge) => edge.from === node.id);
     const incoming = edges.filter((edge) => edge.to === node.id);
     const targets = outgoing.map((edge) => byId.get(edge.to)!);
+    // Each pair of kinds that never talk, once per message: the same rule the editor applies as a line is drawn.
+    const refused = new Set<string>();
+    for (const target of targets) {
+      const refusal = kindRefusal(node, target, context);
+      if (refusal && !refused.has(refusal.message)) {
+        refused.add(refusal.message);
+        report('error', refusal.code, refusal.message, node.id);
+      }
+    }
     switch (node.kind) {
       case 'loadBalancer': {
         if (outgoing.length === 0) {
           report('error', 'no_targets', `${node.id} has nothing to send traffic to.`, node.id);
         }
-        for (const edge of outgoing) {
-          const target = byId.get(edge.to)!;
-          if (target.kind !== 'appServer') {
-            report(
-              'error',
-              'invalid_target',
-              `${node.id} can only balance traffic across app servers, not ${label(target.kind)}.`,
-              node.id,
-            );
-          }
-        }
         break;
       }
       case 'appServer': {
-        if (!hasData && !hasPayments && outgoing.length > 0) {
-          report(
-            'error',
-            'unexpected_outgoing',
-            `${node.id} can't forward traffic: app servers handle each request themselves for now.`,
-            node.id,
-          );
-        }
         if (hasData) checkDataAccess(node.id, targets, byId, internal, report);
         if (hasPayments) checkPaymentAccess(node.id, targets, report);
         if (node.instances > 1) {
@@ -168,39 +155,7 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
         }
         break;
       }
-      case 'cache': {
-        if (outgoing.length > 0) {
-          report(
-            'error',
-            'unexpected_outgoing',
-            `${node.id} can't send traffic on. On a cache miss, the app server reads the database itself: connect the app server to the database too.`,
-            node.id,
-          );
-        }
-        break;
-      }
-      case 'database': {
-        for (const target of targets) {
-          if (target.kind !== 'readReplicas') {
-            report(
-              'error',
-              'invalid_target',
-              `${node.id} can only copy its data to read replicas, not to ${label(target.kind)}.`,
-              node.id,
-            );
-          }
-        }
-        break;
-      }
       case 'shards': {
-        if (outgoing.length > 0) {
-          report(
-            'error',
-            'unexpected_outgoing',
-            `${node.id} only answers reads and writes; it can't send traffic on. (Each shard is its own primary.)`,
-            node.id,
-          );
-        }
         const keys = level.workload.data?.shardKeys ?? [];
         if (!keys.some((key) => key.id === node.shardKey)) {
           report(
@@ -215,30 +170,12 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
         break;
       }
       case 'queue': {
-        const providerTargets = targets.filter((target) => target.kind === 'paymentProvider');
-        for (const target of targets.filter((target) => target.kind !== 'paymentProvider')) {
-          report(
-            'error',
-            'invalid_target',
-            `${node.id}'s workers can only send orders to the payment provider, not to ${label(target.kind)}.`,
-            node.id,
-          );
-        }
-        if (providerTargets.length === 0) {
+        if (!targets.some((target) => target.kind === 'paymentProvider')) {
           report('error', 'needs_provider', `${node.id}'s workers have nowhere to charge the orders. Connect it to the payment provider.`, node.id);
         }
         break;
       }
-      case 'paymentProvider': {
-        if (outgoing.length > 0) {
-          report('error', 'unexpected_outgoing', `${node.id} is outside your system; it can't send traffic on.`, node.id);
-        }
-        break;
-      }
       case 'readReplicas': {
-        if (outgoing.length > 0) {
-          report('error', 'unexpected_outgoing', `${node.id} only answers reads; it can't send traffic on.`, node.id);
-        }
         const primaries = incoming.filter((edge) => byId.get(edge.from)?.kind === 'database');
         if (primaries.length !== 1) {
           report(
@@ -283,16 +220,6 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
  * through a queue.
  */
 function checkPaymentAccess(appId: string, targets: readonly NodeSpec[], report: Report): void {
-  for (const target of targets) {
-    if (!PAYMENT_KINDS.includes(target.kind)) {
-      report(
-        'error',
-        'invalid_target',
-        `${appId} can only send orders to a queue or to the payment provider, not to ${label(target.kind)}.`,
-        appId,
-      );
-    }
-  }
   const routes = targets.filter((target) => PAYMENT_KINDS.includes(target.kind));
   if (routes.length === 0) {
     report(
@@ -313,15 +240,6 @@ function checkPaymentAccess(appId: string, targets: readonly NodeSpec[], report:
 
 type Report = (severity: DesignIssue['severity'], code: IssueCode, message: string, nodeId?: string) => void;
 
-/** "a cache", "a database", "read replicas", "an app server"… for messages. */
-function label(kind: NodeSpec['kind']): string {
-  const name = COMPONENT_LABELS[kind].toLowerCase();
-  if (kind === 'readReplicas' || kind === 'shards') return name;
-  return /^[aeiou]/.test(name) ? `an ${name}` : `a ${name}`;
-}
-
-const DATA_KINDS: readonly NodeSpec['kind'][] = ['cache', 'database', 'readReplicas', 'shards'];
-const PAYMENT_KINDS: readonly NodeSpec['kind'][] = ['queue', 'paymentProvider'];
 
 /**
  * In levels with data, every request an app server finishes reads or writes data. It needs a database (one, or a set
@@ -334,16 +252,6 @@ function checkDataAccess(
   edges: readonly Edge[],
   report: Report,
 ): void {
-  for (const target of targets) {
-    if (!DATA_KINDS.includes(target.kind)) {
-      report(
-        'error',
-        'invalid_target',
-        `${appId} can only send its reads and writes to a cache, a database, shards or read replicas, not to ${label(target.kind)}.`,
-        appId,
-      );
-    }
-  }
   const stores = targets.filter((target) => target.kind === 'database' || target.kind === 'shards');
   for (const kind of ['cache', 'readReplicas'] as const) {
     if (targets.filter((target) => target.kind === kind).length > 1) {
