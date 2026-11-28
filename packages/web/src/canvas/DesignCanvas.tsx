@@ -94,6 +94,13 @@ export interface DesignCanvasProps {
    * covers the canvas (e.g. a modal), since React Flow listens on the whole document.
    */
   deleteKey?: boolean;
+  /**
+   * A band at the top of the canvas, in px, that floating controls cover (the editor's component bar). The first view
+   * fits the design below it.
+   */
+  reserveTop?: number;
+  /** A click on empty canvas, in flow coordinates: where an armed component is placed. */
+  onPaneClick?: (point: XY) => void;
   /** Allow panning and wheel zoom. Default true. Turn off for small embedded previews so the page scrolls. */
   panZoom?: boolean;
   className?: string;
@@ -125,6 +132,8 @@ function DesignCanvasInner({
   children,
   onReady,
   deleteKey = true,
+  reserveTop = 0,
+  onPaneClick,
   panZoom = true,
   className,
 }: DesignCanvasProps) {
@@ -139,8 +148,8 @@ function DesignCanvasInner({
   useEffect(() => {
     if (!nodesInitialized || framed.current) return;
     framed.current = true;
-    void handle.fitView({ durationMs: 0, padding: 0.15 });
-  }, [nodesInitialized, handle]);
+    void handle.fitView({ durationMs: 0, padding: 0.15, insetTop: reserveTop });
+  }, [nodesInitialized, handle, reserveTop]);
 
   // Selection: controlled when the parent passes `selection`, otherwise tracked here.
   const [ownSelection, setOwnSelection] = useState<CanvasSelection | null>(null);
@@ -240,6 +249,11 @@ function DesignCanvasInner({
     return classifyTargets(nodes.map((node) => node.id), { nodeId, handle }, connectionRule);
   }, [editable, connectionRule, dragKey, nodes]);
 
+  const handlePaneClick = useCallback(
+    (event: { clientX: number; clientY: number }) => onPaneClick?.(handle.clientToFlow({ x: event.clientX, y: event.clientY })),
+    [onPaneClick, handle],
+  );
+
   useEffect(() => {
     onReady?.(handle);
   }, [handle, onReady]);
@@ -268,6 +282,7 @@ function DesignCanvasInner({
             onEdgesChange={handleEdgesChange}
             onConnect={handleConnect}
             onDelete={handleDelete}
+            onPaneClick={onPaneClick ? handlePaneClick : undefined}
             isValidConnection={isValidConnection}
             nodesDraggable={editable}
             nodesConnectable={editable}

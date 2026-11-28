@@ -223,7 +223,15 @@ const TEXT: Audit[] = [
   { selector: '.intro-card__tip', on: ['var(--paper-card)', 'var(--highlighter)'] },
   { selector: '.intro-card__tip-who', on: ['var(--highlighter)'], inheritsSize: 'var(--text-md)' },
   { selector: '.intro-diagram__label', on: ['var(--paper-card)', 'var(--highlighter)'] },
-  { selector: '.palette-item__explain', on: ['var(--paper-card)', 'var(--highlighter)'] },
+  // Building: the component bar's tooltip, the canvas hint, the panel's way back to the checks and the picked card.
+  { selector: '.component-bar__tip-product', on: ['var(--paper-card)'] },
+  { selector: '.component-bar__tip-concept', on: ['var(--paper-card)'] },
+  { selector: '.component-bar__tip-price', on: ['var(--paper-card)'] },
+  { selector: '.canvas-hint', on: ['var(--sticky)'] },
+  { selector: '.editor-sidebar__checks', on: ['var(--paper-card)', 'var(--surface-hover)'] },
+  { selector: '.editor-sidebar__checks[data-errors]', on: ['var(--paper-card)', 'var(--surface-hover)'], inheritsSize: 'var(--text-sm)' },
+  { selector: '.component-info__price', on: ['var(--paper-card)'] },
+  { selector: '.component-info__per', on: ['var(--paper-card)'] },
   // Drawing a line: the tick or cross on each node, and why a node refuses it.
   { selector: '.design-node__connect-mark', on: ['var(--paper-card)'], colors: ['var(--healthy)', 'var(--failing)'] },
   { selector: '.design-node__connect-reason', on: ['var(--paper-card)'] },

@@ -8,7 +8,7 @@ import { COMFORTABLE_UTILIZATION, type ComponentKind, type Endpoint } from '@fiv
 import { useEffect, useId, useRef } from 'react';
 import { formatPercent } from '../../format.ts';
 import type { IntroDiagram } from '../../guide/intro.ts';
-import type { ComponentIntroProps, ComponentIntroScript } from '../contract.ts';
+import type { BuildScript, ComponentIntroProps, ComponentIntroScript } from '../contract.ts';
 import { NOTEBOOK_SCRIPT } from './cast.ts';
 import { Erasmus } from './Characters.tsx';
 import { ComponentDoodle } from './doodles.tsx';
@@ -83,16 +83,27 @@ export const COMPONENT_INTRO_SCRIPT: ComponentIntroScript = {
   next: 'Next',
   back: 'Back',
   done: 'Got it',
-  explainMark: '?',
-  explainTitle: "What's this?",
-  explain: (kind) => `About the ${COMPONENT_NAMES[kind].phrase}`,
+};
+
+export const BUILD_SCRIPT: BuildScript = {
+  toolbar: 'Components',
+  place: 'Pick a component in the bar above, then click the canvas to place it.',
+  connect: `Now connect: drag from ${N('clients')}' right edge to your component's left edge.`,
+  armed: (kind) => `Click the canvas to place the ${N(kind)}. Esc cancels.`,
+  addToCanvas: 'Add to canvas',
+  checks: 'Checks',
+  checksSummary: (errors, warnings) => {
+    const parts = [errors > 0 && `${errors} error${errors === 1 ? '' : 's'}`, warnings > 0 && `${warnings} warning${warnings === 1 ? '' : 's'}`];
+    const counted = parts.filter(Boolean).join(', ');
+    return counted ? `Checks: ${counted}` : 'Checks: ready to run';
+  },
 };
 
 export function ComponentIntro({ kind, diagram, variant, headingId }: ComponentIntroProps) {
   const copy = INTRO_COPY[kind];
   const name = COMPONENT_NAMES[kind];
   // On its own card the sections sit under the card's heading; in the guide, under the entry's.
-  const Label = variant === 'card' ? 'h3' : 'h5';
+  const Label = variant === 'guide' ? 'h5' : 'h3';
   return (
     <div className="intro-card" data-variant={variant}>
       {variant === 'card' && (

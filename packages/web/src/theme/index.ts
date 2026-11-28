@@ -29,6 +29,7 @@ export const {
   fieldGuide,
   ComponentIntro,
   componentIntro,
+  build,
   GradeCard,
   HintLadderView,
   CampaignMap,

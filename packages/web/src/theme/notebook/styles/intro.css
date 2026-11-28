@@ -93,6 +93,16 @@
   transform: rotate(-0.6deg);
 }
 
+/* In the editor's side panel: the body only, on the panel's own lined paper. */
+.intro-card[data-variant='panel'] {
+  gap: var(--space-2);
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+
 /* Inside a field guide entry: the same body, drawn flat in the margin of the entry. */
 .intro-card[data-variant='guide'] {
   gap: var(--space-2);

@@ -1,5 +1,5 @@
 import type { DesignIssue } from '@five-nines/sim';
-import { cast, CastLine, checkSummary } from '../theme/index.ts';
+import { build, cast, CastLine, checkSummary } from '../theme/index.ts';
 
 export interface IssueListProps {
   /** Already sorted, errors first. */
@@ -14,7 +14,7 @@ export function IssueList({ issues, onSelectNode }: IssueListProps) {
   return (
     <section className="editor-section" aria-labelledby="issues-title">
       <h2 id="issues-title" className="editor-section__title issues__title">
-        Checks
+        {build.checks}
         <span className="issues__counts">
           {errors > 0 && <span className="issues__count" data-severity="error">{errors} error{errors === 1 ? '' : 's'}</span>}
           {warnings > 0 && (

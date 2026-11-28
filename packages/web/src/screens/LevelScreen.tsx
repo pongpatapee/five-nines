@@ -56,16 +56,15 @@ function LevelPage({ level }: LevelScreenProps) {
   const [debriefOpen, setDebriefOpen] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
   // Meeting a component: decided once as the page opens (after its chapter's all-hands, which comes first), from the
-  // kinds the player hasn't met; reopened one kind at a time from the palette.
-  const [intro, setIntro] = useState<{ kinds: readonly ComponentKind[]; reason: 'page' | 'palette' } | null>(() => {
+  // kinds the player hasn't met. The component bar's side panel shows the same card for any kind picked on it.
+  const [intro, setIntro] = useState<readonly ComponentKind[] | null>(() => {
     const kinds = pendingIntroductions(level, progressStore.getState().metComponents);
-    return kinds.length > 0 ? { kinds, reason: 'page' } : null;
+    return kinds.length > 0 ? kinds : null;
   });
   const closeIntro = useCallback(() => {
-    if (intro) progressStore.getState().markComponentsMet(intro.kinds);
+    if (intro) progressStore.getState().markComponentsMet(intro);
     setIntro(null);
   }, [intro]);
-  const explain = useCallback((kind: ComponentKind) => setIntro({ kinds: [kind], reason: 'palette' }), []);
   const hints = useHints(level, mode);
   const peeked = usePeeked(level.id);
   const stashed = useStashedDraft(level.id);
@@ -225,7 +224,6 @@ function LevelPage({ level }: LevelScreenProps) {
                 issues={issues}
                 onRun={handleRun}
                 onReset={handleReset}
-                onExplain={explain}
                 notice={mode.notice}
                 active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen && !intro}
               />
@@ -311,7 +309,7 @@ function LevelPage({ level }: LevelScreenProps) {
         />
       )}
       {confirmingPeek && <GiveUpConfirm onConfirm={confirmPeek} onCancel={() => setConfirmingPeek(null)} />}
-      {intro && mode.kind === 'build' && <IntroDialog key={intro.kinds.join()} kinds={intro.kinds} reason={intro.reason} onClose={closeIntro} />}
+      {intro && mode.kind === 'build' && <IntroDialog key={intro.join()} kinds={intro} onClose={closeIntro} />}
     </div>
   );
 }

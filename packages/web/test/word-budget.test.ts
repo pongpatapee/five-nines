@@ -11,7 +11,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { campaignState, career, nextChapterTarget } from '../src/screens/campaign.ts';
-import { BriefingCard, cast, ComponentIntro, failureStory, ProfileCard, story, TitlePage } from '../src/theme/index.ts';
+import { BriefingCard, build, cast, ComponentIntro, failureStory, ProfileCard, story, TitlePage } from '../src/theme/index.ts';
 import { INTRO_COPY } from '../src/theme/notebook/ComponentIntro.tsx';
 import { introDiagram } from '../src/guide/intro.ts';
 import { ComponentKindSchema } from '@five-nines/sim';
@@ -201,6 +201,14 @@ describe("the introduction cards' word budget", () => {
       const text = introCardWords(kind);
       expect(text).toContain(cast.members.mentor.name);
       expect(text).not.toContain(cast.members.founder.name);
+    }
+  });
+});
+
+describe("the canvas hints' word budget", () => {
+  it('teaches placing and connecting in one short line each', () => {
+    for (const line of [build.place, build.connect, ...ComponentKindSchema.options.map((kind) => build.armed(kind))]) {
+      expect(words(line), line).toBeLessThanOrEqual(15);
     }
   });
 });

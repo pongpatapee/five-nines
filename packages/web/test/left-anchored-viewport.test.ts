@@ -24,4 +24,14 @@ describe('leftAnchoredViewport', () => {
     const v = leftAnchoredViewport({ x: 0, y: 0, width: 760, height: 100 }, { width: 1000, height: 600 }, opts);
     expect(v.x).toBeLessThanOrEqual((1000 - 760 * v.zoom) / 2);
   });
+
+  it('fits and centres the design below a band covered by floating controls', () => {
+    const insetTop = 84;
+    const lone = leftAnchoredViewport({ x: 0, y: 0, width: 120, height: 60 }, { width: 1000, height: 600 }, { ...opts, insetTop });
+    expect(lone.y).toBe(insetTop + (600 - insetTop - 60) / 2);
+    // A tall design zooms to fit the height left, and its top starts below the band.
+    const tall = leftAnchoredViewport({ x: 0, y: 0, width: 400, height: 1200 }, { width: 1000, height: 600 }, { ...opts, insetTop });
+    expect(tall.y).toBeGreaterThanOrEqual(insetTop);
+    expect(tall.y + 1200 * tall.zoom).toBeLessThanOrEqual(600);
+  });
 });

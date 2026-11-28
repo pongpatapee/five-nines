@@ -7,8 +7,6 @@ import { useEscape, useFocusTrap, useRestoreFocus } from './escape.ts';
 export interface IntroDialogProps {
   /** The kinds to introduce, one card each, in order. */
   kinds: readonly ComponentKind[];
-  /** `page`: the page is introducing them as it opens. `palette`: the player asked about one. */
-  reason: 'page' | 'palette';
   /** Closed: by the last card's button, Enter on it, or Esc at any card. */
   onClose(): void;
 }
@@ -17,7 +15,7 @@ export interface IntroDialogProps {
  * Meeting a component (docs/design.md, "Meeting a component"): one card per kind, stepped through with Next and Back.
  * The focus stays inside while it's open; Enter moves on (closing after the last card) and Esc closes.
  */
-export function IntroDialog({ kinds, reason, onClose }: IntroDialogProps) {
+export function IntroDialog({ kinds, onClose }: IntroDialogProps) {
   const [index, setIndex] = useState(0);
   const kind = kinds[index]!;
   const last = index === kinds.length - 1;
@@ -50,7 +48,7 @@ export function IntroDialog({ kinds, reason, onClose }: IntroDialogProps) {
         onKeyDown={handleKeyDown}
       >
         <div className="intro-dialog__kicker">
-          <span>{reason === 'page' ? componentIntro.kicker : componentIntro.explainTitle}</span>
+          <span>{componentIntro.kicker}</span>
           {kinds.length > 1 && <span className="intro-dialog__step">{componentIntro.step(index + 1, kinds.length)}</span>}
         </div>
         <ComponentIntro key={kind} kind={kind} diagram={diagram} variant="card" headingId={headingId} />

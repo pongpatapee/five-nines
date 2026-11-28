@@ -428,10 +428,11 @@ export interface ComponentIntroProps {
   /** The wiring, from `introDiagram`: every line one the editor accepts, with `kind` featured. */
   diagram: IntroDiagram;
   /**
-   * `card`: an index card of its own, headed with the component's name (the popup as a page opens, and the palette's
-   * "what's this?"). `guide`: inside the component's field guide entry, which has the heading already.
+   * `card`: an index card of its own, headed with the component's name (the popup as a page opens). `guide`: inside the
+   * component's field guide entry, which has the heading already. `panel`: in the editor's side panel while the kind
+   * is picked on the component bar, under the panel's own heading.
    */
-  variant: 'card' | 'guide';
+  variant: 'card' | 'guide' | 'panel';
   /** The card's heading id, so a dialog can be labelled by it. `card` only. */
   headingId?: string;
 }
@@ -445,12 +446,27 @@ export interface ComponentIntroScript {
   next: string;
   back: string;
   done: string;
-  /** The palette's small control, as shown: "?". */
-  explainMark: string;
-  /** Its tooltip: "What's this?". */
-  explainTitle: string;
-  /** Its accessible name: "About the ALB load balancer". */
-  explain(kind: ComponentKind): string;
+}
+
+/**
+ * The words around building (docs/design.md, "Build"): the floating component bar, the hints on the canvas that teach
+ * a new player to place and connect, and the side panel's controls.
+ */
+export interface BuildScript {
+  /** The component bar's accessible name. */
+  toolbar: string;
+  /** On an empty canvas, under the bar: how to place the first component. */
+  place: string;
+  /** Once something is placed but nothing is connected: how to draw a line. */
+  connect: string;
+  /** While a kind is picked: "Click the canvas to place the ALB. Esc cancels." */
+  armed(kind: ComponentKind): string;
+  /** The side panel's button that places the picked kind where it fits in the flow (the keyboard way in). */
+  addToCanvas: string;
+  /** The panel's heading over the design checks when nothing is selected. */
+  checks: string;
+  /** The panel's link back to the checks, with their counts, while it shows something else. */
+  checksSummary(errors: number, warnings: number): string;
 }
 
 export interface NapkinWorkingProps {
@@ -684,6 +700,8 @@ export interface Theme {
   /** A component's introduction card: in the popup as a page opens, from the palette, and inside its guide entry. */
   ComponentIntro: ComponentType<ComponentIntroProps>;
   componentIntro: ComponentIntroScript;
+  /** The words around building: the component bar, the canvas hints and the side panel. */
+  build: BuildScript;
   fieldGuide: FieldGuideScript;
   /** The graded result. */
   GradeCard: ComponentType<GradeCardProps>;

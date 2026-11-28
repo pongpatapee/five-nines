@@ -47,115 +47,212 @@
   color: var(--ink);
 }
 
-/* ------------------------------------------------------------------ palette */
+/* ------------------------------------------------------------------ the component bar, floating over the canvas */
 
-.palette {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.palette-item {
+/*
+ * A strip of notebook paper taped across the top of the drawing, holding the level's components as icons. It sits
+ * within the band the first view leaves free (`COMPONENT_BAR_RESERVE` in editor/index.tsx: 12px down, about 60px tall).
+ */
+.component-bar {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  z-index: 6;
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  width: 100%;
+  gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
   border: var(--stroke-pen) solid var(--ink);
   border-radius: var(--radius-hand);
-  background: var(--paper);
+  background: var(--paper-card);
   box-shadow: var(--shadow-ink-sm);
-  text-align: left;
-  cursor: grab;
-  transition:
-    background var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease),
-    box-shadow var(--duration-fast) var(--ease);
+  transform: translateX(-50%) rotate(-0.4deg);
 }
 
-.palette-item:hover {
-  background: var(--surface-hover);
-  transform: translate(-1px, -1px) rotate(-0.5deg);
-  box-shadow: 3px 3px 0 var(--ink);
-}
-
-.palette-item:active {
-  cursor: grabbing;
-}
-
-.palette-item__glyph {
-  flex: none;
-  color: var(--ink);
-}
-
-.palette-item__text {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-
-.palette-item__name {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  font-size: var(--text-lg);
-  font-weight: 700;
-  color: var(--ink);
-}
-
-/* The concept under its real-world name: what the game teaches, so always on show. */
-.palette-item__concept {
-  font-family: var(--font-note);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  line-height: 1.2;
-  color: var(--text-muted);
-}
-
-.palette-item__price {
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.palette-item__hint {
-  /* Room for the "what's this?" in the card's corner. */
-  padding-right: var(--space-6);
-  font-size: var(--text-sm);
-  line-height: 1.35;
-  color: var(--text-muted);
-}
-
-.palette__entry {
-  position: relative;
-}
-
-/* "What's this?": a small inked circle in the item's bottom corner, opening the kind's introduction card. */
-.palette-item__explain {
+/* Tape at either end. */
+.component-bar::before,
+.component-bar::after {
+  content: '';
   position: absolute;
-  right: var(--space-2);
-  bottom: var(--space-2);
+  top: -10px;
+  width: 44px;
+  height: 18px;
+  background: var(--tape);
+  pointer-events: none;
+}
+
+.component-bar::before {
+  left: -18px;
+  transform: rotate(-18deg);
+}
+
+.component-bar::after {
+  right: -18px;
+  transform: rotate(16deg);
+}
+
+.component-bar__item {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: var(--stroke-pen) solid var(--ink);
-  border-radius: 50%;
-  background: var(--paper-card);
+  border: var(--stroke-pen) solid transparent;
+  border-radius: var(--radius-hand);
+  background: transparent;
   color: var(--ink);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+
+.component-bar__item:hover {
+  background: var(--surface-hover);
+  border-color: var(--pencil-line);
+}
+
+/* Picked up: highlighted and inked, so it reads without colour too. */
+.component-bar__item[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--highlighter);
+  box-shadow: var(--shadow-ink-sm);
+}
+
+/* The name, concept and price, under the icon on hover or keyboard focus. */
+.component-bar__tip {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  z-index: 1;
+  display: none;
+  gap: 1px;
+  width: max-content;
+  padding: var(--space-1) var(--space-2);
+  border: 1.6px solid var(--ink);
+  border-radius: var(--radius-hand);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-ink-sm);
+  text-align: left;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.component-bar__item:hover .component-bar__tip,
+.component-bar__item:focus-visible .component-bar__tip {
+  display: grid;
+}
+
+/* One tip at a time: the pointer's wins over the keyboard's. */
+.component-bar:hover .component-bar__item:not(:hover) .component-bar__tip {
+  display: none;
+}
+
+.component-bar__tip-product {
   font-family: var(--font-note);
   font-size: var(--text-md);
   font-weight: 700;
-  line-height: 1;
-  cursor: help;
+  color: var(--ink);
 }
 
-.palette-item__explain:hover {
-  background: var(--highlighter);
+.component-bar__tip-concept {
+  font-family: var(--font-note);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.component-bar__tip-price {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Placing: the pointer becomes a cross-hair over empty canvas. */
+.editor__canvas.is-armed .react-flow__pane {
+  cursor: crosshair;
+}
+
+/* What the canvas tells a new player, just under the bar: a sticky note pointing up at it. */
+.canvas-hint {
+  position: absolute;
+  top: 80px;
+  left: 50%;
+  z-index: 5;
+  max-width: min(420px, calc(100% - 32px));
+  padding: var(--space-2) var(--space-3);
+  border: 1.6px solid var(--ink);
+  border-radius: var(--radius-hand);
+  background: var(--sticky);
+  box-shadow: var(--shadow-ink-sm);
+  font-family: var(--font-note);
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  text-align: center;
+  transform: translateX(-50%) rotate(0.6deg);
+  pointer-events: none;
+}
+
+.canvas-hint::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  border-top: 1.6px solid var(--ink);
+  border-left: 1.6px solid var(--ink);
+  background: var(--sticky);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+/* A component's tooltip drops over the hint: step the hint aside while one shows. */
+.editor__canvas:has(.component-bar__item:hover, .component-bar__item:focus-visible) .canvas-hint {
+  visibility: hidden;
+}
+
+/* ------------------------------------------------------------------ the side panel's foot: back to the checks */
+
+.editor-sidebar__checks {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: none;
+  border-top: 1.5px dashed var(--pencil-line);
+  background: var(--paper-card);
+  font-family: var(--font-note);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: left;
+  color: var(--ink);
+  text-decoration: underline 1.5px var(--pencil-line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.editor-sidebar__checks[data-errors] {
+  color: var(--failing);
+}
+
+.editor-sidebar__checks:hover {
+  background: var(--surface-hover);
+}
+
+/* ------------------------------------------------------------------ the picked component's card */
+
+.component-info__price {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.component-info__add {
+  justify-self: start;
+}
+
+.component-info__per {
+  caption-side: top;
+  font-size: var(--text-sm);
+  text-align: left;
+  color: var(--text-muted);
 }
 
 /* ------------------------------------------------------------------ inspector */
@@ -227,25 +324,6 @@
   font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--text-muted);
-}
-
-.howto {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding-left: var(--space-5);
-  color: var(--text);
-}
-
-.howto li::marker {
-  font-family: var(--font-hand);
-  font-size: var(--text-xl);
-  font-weight: 700;
-}
-
-.howto strong {
-  font-weight: 700;
-  background: linear-gradient(transparent 55%, var(--highlighter) 55%, var(--highlighter) 92%, transparent 92%);
 }
 
 /* ------------------------------------------------------------------ controls */
