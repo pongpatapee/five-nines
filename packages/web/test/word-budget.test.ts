@@ -11,7 +11,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { campaignState, career, nextChapterTarget } from '../src/screens/campaign.ts';
-import { BriefingCard, cast, failureStory, ProfileCard, story, TitlePage } from '../src/theme/index.ts';
+import { BriefingCard, cast, ComponentIntro, failureStory, ProfileCard, story, TitlePage } from '../src/theme/index.ts';
+import { INTRO_COPY } from '../src/theme/notebook/ComponentIntro.tsx';
+import { introDiagram } from '../src/guide/intro.ts';
+import { ComponentKindSchema } from '@five-nines/sim';
 
 const CHAPTER_1 = CHAPTERS[0]!;
 const LEVELS_1 = CHAPTER_1.levelIds.map((id) => [id, getLevel(id)!] as const);
@@ -29,6 +32,9 @@ const BUDGET = {
   debriefBullet: 30,
   titlePage: 28,
   idCard: 55,
+  introCopy: 60,
+  introCard: 75,
+  introLine: 25,
 };
 
 const memoOf = (level: Level) => story.memo(level.id, levelNumbers(level))!;
@@ -160,5 +166,41 @@ describe("the staff ID's word budget", () => {
     expect(text).toContain(story.company);
     expect(text).toContain(PROFILE_CARD.stamp);
     expect(words(text), text).toBeLessThanOrEqual(BUDGET.idCard);
+  });
+});
+
+/** An introduction card's visible words: rendered, without its diagram (labels only) or its art. */
+function introCardWords(kind: (typeof ComponentKindSchema.options)[number]): string {
+  const html = renderToStaticMarkup(createElement(ComponentIntro, { kind, diagram: introDiagram(kind), variant: 'card', headingId: 'h' }));
+  const withoutDiagram = html.replace(/<div class="intro-diagram"[\s\S]*?<\/section>/, '</section>');
+  if (withoutDiagram.includes('intro-diagram')) throw new Error('the diagram should be left out of the count');
+  return withoutDiagram
+    .replace(/<svg[\s\S]*?<\/svg>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z#0-9]+;/gi, "'");
+}
+
+describe("the introduction cards' word budget", () => {
+  it.each(ComponentKindSchema.options)(`%s: about ${BUDGET.introCopy} words of copy, each part short`, (kind) => {
+    const { what, use, gotcha } = INTRO_COPY[kind];
+    expect(words(`${what} ${use} ${gotcha}`)).toBeLessThanOrEqual(BUDGET.introCopy);
+    // What it is in one or two sentences; how to use it in a line or two; the rule of thumb in one short line.
+    expect(what.split(/[.!?;](?:\s|$)/).filter((x) => x.trim()).length, what).toBeLessThanOrEqual(2);
+    for (const part of [what, use]) expect(words(part), part).toBeLessThanOrEqual(BUDGET.introLine);
+    expect(words(gotcha), gotcha).toBeLessThanOrEqual(16);
+  });
+
+  it.each(ComponentKindSchema.options)(`%s: shows at most ${BUDGET.introCard} words on the card, its name, labels and Erasmus included`, (kind) => {
+    const text = introCardWords(kind);
+    expect(text).toContain(INTRO_COPY[kind].gotcha.split(' ')[0]);
+    expect(words(text), text).toBeLessThanOrEqual(BUDGET.introCard);
+  });
+
+  it('keeps the voice: Erasmus, never the founder', () => {
+    for (const kind of ComponentKindSchema.options) {
+      const text = introCardWords(kind);
+      expect(text).toContain(cast.members.mentor.name);
+      expect(text).not.toContain(cast.members.founder.name);
+    }
   });
 });

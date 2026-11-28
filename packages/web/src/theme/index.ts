@@ -27,6 +27,8 @@ export const {
   NumbersBox,
   FieldGuide,
   fieldGuide,
+  ComponentIntro,
+  componentIntro,
   GradeCard,
   HintLadderView,
   CampaignMap,

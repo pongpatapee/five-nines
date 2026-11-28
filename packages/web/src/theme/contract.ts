@@ -22,6 +22,7 @@ import type {
 import type { ComponentType, ReactNode, Ref } from 'react';
 import type { GradedEvaluation } from '../engine/index.ts';
 import type { ConceptId, GuideEntryId, SpecTable } from '../guide/guide.ts';
+import type { IntroDiagram } from '../guide/intro.ts';
 import type { BudgetUsage } from '../playback/series.ts';
 import type { BadgeId, ChapterAccess, EarnedBadges, LevelAccess, NinesTotal, RunReward } from '../progression/index.ts';
 import type { RevealState } from '../results/reveal.ts';
@@ -404,8 +405,11 @@ export interface FieldGuideScript {
 }
 
 export interface FieldGuideProps {
-  /** The components the player has met, in the guide's order, each with its spec table from the catalog. */
-  components: readonly { kind: ComponentKind; table: SpecTable }[];
+  /**
+   * The components the player has met, in the guide's order, each with its spec table from the catalog and the wiring
+   * diagram of its introduction card (the entry embeds the card, so the two say one thing).
+   */
+  components: readonly { kind: ComponentKind; table: SpecTable; diagram: IntroDiagram }[];
   /** The concepts the player has met. */
   concepts: readonly ConceptId[];
   /** Entries still to meet: counted, never named. */
@@ -413,6 +417,40 @@ export interface FieldGuideProps {
   /** The entry to open at, or null for the contents. */
   focus: GuideEntryId | null;
   onClose(): void;
+}
+
+/**
+ * A component's introduction (docs/design.md, "Meeting a component"): what it is and when to reach for it, how it is
+ * typically wired (a diagram built from the connection rules), how to use it in the game, and one rule of thumb.
+ */
+export interface ComponentIntroProps {
+  kind: ComponentKind;
+  /** The wiring, from `introDiagram`: every line one the editor accepts, with `kind` featured. */
+  diagram: IntroDiagram;
+  /**
+   * `card`: an index card of its own, headed with the component's name (the popup as a page opens, and the palette's
+   * "what's this?"). `guide`: inside the component's field guide entry, which has the heading already.
+   */
+  variant: 'card' | 'guide';
+  /** The card's heading id, so a dialog can be labelled by it. `card` only. */
+  headingId?: string;
+}
+
+/** The words around the introduction cards: the popup's controls and the palette's "what's this?". */
+export interface ComponentIntroScript {
+  /** Above the card in the popup: "New on this page". */
+  kicker: string;
+  /** "2 of 3", when a page introduces more than one kind. */
+  step(index: number, total: number): string;
+  next: string;
+  back: string;
+  done: string;
+  /** The palette's small control, as shown: "?". */
+  explainMark: string;
+  /** Its tooltip: "What's this?". */
+  explainTitle: string;
+  /** Its accessible name: "About the ALB load balancer". */
+  explain(kind: ComponentKind): string;
 }
 
 export interface NapkinWorkingProps {
@@ -643,6 +681,9 @@ export interface Theme {
   NumbersBox: ComponentType<NumbersBoxProps>;
   /** The field guide: components and concepts met so far, laid open over the page. */
   FieldGuide: ComponentType<FieldGuideProps>;
+  /** A component's introduction card: in the popup as a page opens, from the palette, and inside its guide entry. */
+  ComponentIntro: ComponentType<ComponentIntroProps>;
+  componentIntro: ComponentIntroScript;
   fieldGuide: FieldGuideScript;
   /** The graded result. */
   GradeCard: ComponentType<GradeCardProps>;

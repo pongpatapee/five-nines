@@ -4,7 +4,7 @@
  * The editor owns only UI state (selection). The draft lives in the store; every edit goes through `onDraftChange`
  * using the pure draft operations from `canvas/`.
  */
-import { peakLoad, type ComponentKind, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
+import { checkConnection, peakLoad, type ComponentKind, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   addNode,
@@ -63,6 +63,8 @@ export interface EditorProps {
   onRun(): void;
   /** Reset the level to its starting draft (just the clients). Confirm with the player first. */
   onReset(): void;
+  /** The palette's "what's this?": show the kind's introduction card. */
+  onExplain(kind: ComponentKind): void;
   /** A message about the last run attempt that didn't start (e.g. the simulation worker failed). Null when none. */
   notice: string | null;
   /**
@@ -72,7 +74,7 @@ export interface EditorProps {
   active?: boolean;
 }
 
-export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, notice, active = true }: EditorProps) {
+export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, onExplain, notice, active = true }: EditorProps) {
   const handleRef = useRef<CanvasHandle | null>(null);
   const [rawSelection, setSelection] = useState<CanvasSelection | null>(null);
   const selection = resolveSelection(draft, rawSelection);
@@ -92,6 +94,11 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
   }, []);
   const handleMove = useCallback((id: string, position: XY) => onDraftChange(moveNode(draft, id, position)), [draft, onDraftChange]);
   const handleConnect = useCallback((edge: Edge) => onDraftChange(connect(draft, edge)), [draft, onDraftChange]);
+  // The one rule for a new line: the canvas asks it to accept a drop and to mark the nodes while one is drawn.
+  const connectionRule = useCallback(
+    (edge: Edge) => checkConnection(draft.design, level, edge)?.message ?? null,
+    [draft.design, level],
+  );
   const handleDelete = useCallback(
     (request: DeleteRequest) => onDraftChange(removeElements(draft, request)),
     [draft, onDraftChange],
@@ -190,6 +197,7 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
           forecast={forecast}
           onNodeMove={handleMove}
           onConnect={handleConnect}
+          connectionRule={connectionRule}
           onDelete={handleDelete}
           onReady={handleReady}
           deleteKey={active}
@@ -197,7 +205,7 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
       </div>
       <aside className="editor-sidebar" aria-label="Build tools">
         <div className="editor-sidebar__scroll">
-          <Palette components={level.components} onAdd={addInFlow} />
+          <Palette components={level.components} onAdd={addInFlow} onExplain={onExplain} />
           <Inspector level={level} draft={draft} load={load} selection={selection} onNodeChange={updateNode} onDelete={deleteSelection} />
           <IssueList issues={sortedIssues} onSelectNode={selectNode} />
         </div>

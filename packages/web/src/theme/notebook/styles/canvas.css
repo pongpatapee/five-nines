@@ -203,6 +203,113 @@
   box-shadow: 3px 3px 0 var(--red-pen);
 }
 
+/*
+ * While a line is being drawn, every node says whether it would take it: green with a tick where the drop would
+ * connect, red with a cross (and a dotted frame, so it reads without colour) where it would be refused, the reason
+ * beside it on hover. The node it starts from stays as it is; the clients, which take no incoming line, fade back.
+ * These outrank the selected and marked states only for the length of the drag.
+ */
+.design-canvas--connecting .design-node.is-connect-valid {
+  border-color: var(--healthy-line);
+  border-style: solid;
+  box-shadow:
+    0 0 0 5px var(--healthy-soft),
+    3px 3px 0 var(--healthy-line);
+}
+
+.design-canvas--connecting .design-node.is-connect-invalid {
+  border-color: var(--failing-line);
+  border-style: dotted;
+  box-shadow: var(--shadow-node);
+}
+
+/* The app server's rack ears stay solid, as they do under a mark. */
+.design-canvas--connecting .design-node[data-kind='appServer'].is-connect-invalid {
+  border-right-style: solid;
+  border-left-style: solid;
+}
+
+.design-canvas--connecting .design-node.is-connect-unavailable {
+  opacity: 0.55;
+}
+
+.design-node__connect-mark {
+  position: absolute;
+  top: -13px;
+  right: -13px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: var(--stroke-pen) solid currentColor;
+  border-radius: 50%;
+  background: var(--paper-card);
+  box-shadow: var(--shadow-ink-sm);
+  font-family: var(--font-sans);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+  animation: connect-mark-in 160ms var(--ease) both;
+}
+
+.is-connect-valid .design-node__connect-mark {
+  color: var(--healthy);
+}
+
+.is-connect-invalid .design-node__connect-mark {
+  color: var(--failing);
+}
+
+@keyframes connect-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* Why the drop would be refused, under the node: shown while the pointer, or the line's end, is over it. */
+.design-node__connect-reason {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 50%;
+  z-index: 4;
+  display: none;
+  width: max-content;
+  max-width: 280px;
+  padding: var(--space-1) var(--space-2);
+  border: 1.6px solid var(--failing-line);
+  border-radius: var(--radius-hand);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-ink-sm);
+  font-family: var(--font-note);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--failing);
+  text-align: left;
+  pointer-events: none;
+  transform: translateX(-50%) rotate(-1deg);
+}
+
+.design-node.is-connect-invalid:hover .design-node__connect-reason,
+.design-node.is-connect-invalid[data-connect-over] .design-node__connect-reason {
+  display: block;
+}
+
+/* The node showing its reason sits over its neighbours, so the note isn't hidden under the next node down. */
+.design-canvas--connecting .react-flow__node:has(.is-connect-invalid:hover),
+.design-canvas--connecting .react-flow__node:has(.is-connect-invalid[data-connect-over]) {
+  z-index: 1000 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .design-node__connect-mark {
+    animation: none;
+  }
+}
+
 /* ------------------------------------------------------------------ silhouettes: each frame follows its doodle */
 
 /*

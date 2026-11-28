@@ -6,7 +6,7 @@
  * `progressStore.getState()` for actions. Writes to storage are debounced, and flushed when the page is hidden or
  * unloaded.
  */
-import { CHAPTERS, type Chapter, type Grade } from '@five-nines/sim';
+import { CHAPTERS, type Chapter, type ComponentKind, type Grade } from '@five-nines/sim';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { emptyDraft } from '../canvas/draft.ts';
@@ -40,6 +40,8 @@ export interface ProgressState {
   stashedDrafts: Readonly<Record<string, Draft>>;
   /** Chapters whose all-hands the player has seen. */
   seenAllHands: Readonly<Record<string, true>>;
+  /** Component kinds whose introduction the player has met (guide/intro.ts). */
+  metComponents: Readonly<Partial<Record<ComponentKind, true>>>;
 
   /** Replaces a level's draft (design and layout). Autosaved. */
   updateDraft(levelId: string, draft: Draft): void;
@@ -67,6 +69,8 @@ export interface ProgressState {
   restoreStashedDraft(levelId: string): void;
   /** Records that the player has seen a chapter's all-hands, so it doesn't open by itself again. */
   markAllHandsSeen(chapterId: string): void;
+  /** Records that the player has met these kinds' introductions, so they don't pop up again. */
+  markComponentsMet(kinds: readonly ComponentKind[]): void;
 }
 
 /** Every level starts with just the clients node. Shared and frozen so selectors return a stable reference. */
@@ -90,7 +94,10 @@ export type ProgressStore = StoreApi<ProgressState> & {
 };
 
 type Facts = Pick<ProgressState, 'bestGrades' | 'estimates' | 'badges'>;
-type Saved = Pick<ProgressState, 'drafts' | 'bestGrades' | 'estimates' | 'badges' | 'peeked' | 'stashedDrafts' | 'seenAllHands'>;
+type Saved = Pick<
+  ProgressState,
+  'drafts' | 'bestGrades' | 'estimates' | 'badges' | 'peeked' | 'stashedDrafts' | 'seenAllHands' | 'metComponents'
+>;
 const SAVED_KEYS = [
   'drafts',
   'bestGrades',
@@ -99,6 +106,7 @@ const SAVED_KEYS = [
   'peeked',
   'stashedDrafts',
   'seenAllHands',
+  'metComponents',
 ] as const satisfies readonly (keyof Saved)[];
 
 /** The progress badges `facts` earn that it doesn't hold yet, credited to `levelId`. */
@@ -122,6 +130,7 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
     peeked: initial.peeked,
     stashedDrafts: initial.stashedDrafts,
     seenAllHands: initial.seenAllHands,
+    metComponents: initial.metComponents,
     updateDraft: (levelId, draft) =>
       set((state) => (state.drafts[levelId] === draft ? state : { drafts: { ...state.drafts, [levelId]: draft } })),
     resetDraft: (levelId) =>
@@ -178,14 +187,20 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
       }),
     markAllHandsSeen: (chapterId) =>
       set((state) => (state.seenAllHands[chapterId] ? state : { seenAllHands: { ...state.seenAllHands, [chapterId]: true } })),
+    markComponentsMet: (kinds) =>
+      set((state) => {
+        const fresh = kinds.filter((kind) => !state.metComponents[kind]);
+        if (fresh.length === 0) return state;
+        return { metComponents: { ...state.metComponents, ...Object.fromEntries(fresh.map((kind) => [kind, true as const])) } };
+      }),
   }));
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   const write = () => {
     timer = null;
     if (!writable) return;
-    const { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands } = store.getState();
-    writeSave(storage, { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands });
+    const { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands, metComponents } = store.getState();
+    writeSave(storage, { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands, metComponents });
   };
   const flush = () => {
     if (timer === null) return;

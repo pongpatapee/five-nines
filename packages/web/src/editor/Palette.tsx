@@ -1,16 +1,21 @@
 import type { ComponentKind } from '@five-nines/sim';
 import type { DragEvent } from 'react';
 import { COMPONENTS } from '../components/registry.ts';
-import { ComponentArt, componentNames } from '../theme/index.ts';
+import { ComponentArt, componentIntro, componentNames } from '../theme/index.ts';
 import { PALETTE_DRAG_TYPE } from './config.ts';
 
 export interface PaletteProps {
   components: readonly ComponentKind[];
   onAdd(kind: ComponentKind): void;
+  /** "What's this?": opens the kind's introduction card. */
+  onExplain(kind: ComponentKind): void;
 }
 
-/** The components this level allows. Click to add one at its place in the flow, or drag it onto the canvas. */
-export function Palette({ components, onAdd }: PaletteProps) {
+/**
+ * The components this level allows. Click to add one at its place in the flow, or drag it onto the canvas; the small
+ * "?" beside each opens its introduction card again.
+ */
+export function Palette({ components, onAdd, onExplain }: PaletteProps) {
   const handleDragStart = (event: DragEvent<HTMLButtonElement>, kind: ComponentKind) => {
     event.dataTransfer.setData(PALETTE_DRAG_TYPE, kind);
     event.dataTransfer.effectAllowed = 'copy';
@@ -23,7 +28,7 @@ export function Palette({ components, onAdd }: PaletteProps) {
       </h2>
       <ul className="palette">
         {components.map((kind) => (
-          <li key={kind}>
+          <li key={kind} className="palette__entry">
             <button
               type="button"
               className="palette-item"
@@ -43,6 +48,15 @@ export function Palette({ components, onAdd }: PaletteProps) {
                 <span className="palette-item__concept">{componentNames[kind].concept}</span>
                 <span className="palette-item__hint">{COMPONENTS[kind].hint}</span>
               </span>
+            </button>
+            <button
+              type="button"
+              className="palette-item__explain"
+              onClick={() => onExplain(kind)}
+              aria-label={componentIntro.explain(kind)}
+              title={componentIntro.explainTitle}
+            >
+              <span aria-hidden>{componentIntro.explainMark}</span>
             </button>
           </li>
         ))}

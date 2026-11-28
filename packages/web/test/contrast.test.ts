@@ -212,6 +212,21 @@ const TEXT: Audit[] = [
   { selector: '.cover__founder .cast-line__bubble', on: ['var(--paper-card)'] },
   { selector: '.cover__go', on: ['var(--cta)'] },
   { selector: '.cover__contents', on: ['var(--cover)'] },
+  // Meeting a component: the index card, its diagram's labels (the new kind's on highlighter), Erasmus's line on its
+  // highlighter wash (checked against the full highlighter), the popup's kicker and step, and the palette's "?".
+  { selector: '.intro-dialog__kicker', on: ['var(--paper)'] },
+  { selector: '.intro-dialog__step', on: ['var(--paper)'] },
+  { selector: '.intro-card__product', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__concept', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__label', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__text', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__tip', on: ['var(--paper-card)', 'var(--highlighter)'] },
+  { selector: '.intro-card__tip-who', on: ['var(--highlighter)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.intro-diagram__label', on: ['var(--paper-card)', 'var(--highlighter)'] },
+  { selector: '.palette-item__explain', on: ['var(--paper-card)', 'var(--highlighter)'] },
+  // Drawing a line: the tick or cross on each node, and why a node refuses it.
+  { selector: '.design-node__connect-mark', on: ['var(--paper-card)'], colors: ['var(--healthy)', 'var(--failing)'] },
+  { selector: '.design-node__connect-reason', on: ['var(--paper-card)'] },
 ];
 
 /**
@@ -259,6 +274,12 @@ describe('legibility of the rewards and chapter 3 elements', () => {
   it.each(EVENT_CROSSES)('%s stands out from the paper', (selector) => {
     const color = rules.get(selector)!.get('background')!;
     for (const paper of TIMELINE_PAPERS) expect(contrast(color, paper), `${color} on ${paper}`).toBeGreaterThanOrEqual(3);
+  });
+
+  it("draws the connection marks' frames at least 3:1", () => {
+    for (const line of ['var(--healthy-line)', 'var(--failing-line)']) {
+      for (const paper of ['var(--paper-card)', 'var(--paper)']) expect(contrast(line, paper), `${line} on ${paper}`).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('inks earned badge seals at least 3:1', () => {

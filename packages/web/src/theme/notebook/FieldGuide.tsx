@@ -27,6 +27,7 @@ import { formatCount, formatPercent } from '../../format.ts';
 import { isConceptId, type ConceptId, type GuideEntryId } from '../../guide/guide.ts';
 import type { FieldGuideProps, FieldGuideScript } from '../contract.ts';
 import { CastLine } from './Characters.tsx';
+import { ComponentIntro } from './ComponentIntro.tsx';
 import { ComponentDoodle } from './doodles.tsx';
 import { COMPONENT_NAMES } from './names.ts';
 
@@ -317,7 +318,7 @@ export function FieldGuide({ components, concepts, unmet, focus, onClose }: Fiel
       </nav>
       <div ref={bodyRef} className="field-guide__body">
         <h3 className="field-guide__part hand">Components</h3>
-        {components.map(({ kind, table }) => {
+        {components.map(({ kind, table, diagram }) => {
           const copy = componentCopy(kind);
           return (
             <article key={kind} id={anchor(kind)} tabIndex={-1} className="field-guide__entry" aria-labelledby={`${anchor(kind)}-name`}>
@@ -330,6 +331,7 @@ export function FieldGuide({ components, concepts, unmet, focus, onClose }: Fiel
               </h4>
               <p className="field-guide__does">{copy.does}</p>
               <p className="field-guide__real">{COMPONENT_NAMES[kind].about}</p>
+              <ComponentIntro kind={kind} diagram={diagram} variant="guide" />
               <p>{copy.capacity}</p>
               <div className="field-guide__example">
                 <b className="field-guide__label">Worked example</b>

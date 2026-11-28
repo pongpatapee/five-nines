@@ -1,4 +1,12 @@
-import { designCostUsdPerMonth, LEVELS, validateDesign, type Design, type Evaluation, type Level } from '@five-nines/sim';
+import {
+  designCostUsdPerMonth,
+  LEVELS,
+  validateDesign,
+  type ComponentKind,
+  type Design,
+  type Evaluation,
+  type Level,
+} from '@five-nines/sim';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { playCue } from '../audio/sfx.ts';
 import { SoundToggle } from '../audio/SoundToggle.tsx';
@@ -13,10 +21,12 @@ import { formatDuration } from '../format.ts';
 import { peekCosts } from '../progression/index.ts';
 import { progressStore, useBestGrade, useDraft, useEstimate, usePeeked, useStashedDraft } from '../state/index.ts';
 import { FieldGuideProvider, useFieldGuide } from '../guide/FieldGuideProvider.tsx';
+import { pendingIntroductions } from '../guide/intro.ts';
 import { cast, fieldGuide, marks, words } from '../theme/index.ts';
 import { useEscape } from './escape.ts';
 import { GiveUpConfirm } from './GiveUpConfirm.tsx';
 import { HintsDialog } from './HintsDialog.tsx';
+import { IntroDialog } from './IntroDialog.tsx';
 import { useHints } from './useHints.ts';
 import { EstimateStep } from './EstimateStep.tsx';
 import { CostMeter } from './CostMeter.tsx';
@@ -45,6 +55,17 @@ function LevelPage({ level }: LevelScreenProps) {
   const [briefingCollapsed, setBriefingCollapsed] = useState(false);
   const [debriefOpen, setDebriefOpen] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
+  // Meeting a component: decided once as the page opens (after its chapter's all-hands, which comes first), from the
+  // kinds the player hasn't met; reopened one kind at a time from the palette.
+  const [intro, setIntro] = useState<{ kinds: readonly ComponentKind[]; reason: 'page' | 'palette' } | null>(() => {
+    const kinds = pendingIntroductions(level, progressStore.getState().metComponents);
+    return kinds.length > 0 ? { kinds, reason: 'page' } : null;
+  });
+  const closeIntro = useCallback(() => {
+    if (intro) progressStore.getState().markComponentsMet(intro.kinds);
+    setIntro(null);
+  }, [intro]);
+  const explain = useCallback((kind: ComponentKind) => setIntro({ kinds: [kind], reason: 'palette' }), []);
   const hints = useHints(level, mode);
   const peeked = usePeeked(level.id);
   const stashed = useStashedDraft(level.id);
@@ -204,8 +225,9 @@ function LevelPage({ level }: LevelScreenProps) {
                 issues={issues}
                 onRun={handleRun}
                 onReset={handleReset}
+                onExplain={explain}
                 notice={mode.notice}
-                active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen}
+                active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen && !intro}
               />
               {estimateOpen && level.estimate && (
                 <EstimateStep
@@ -289,6 +311,7 @@ function LevelPage({ level }: LevelScreenProps) {
         />
       )}
       {confirmingPeek && <GiveUpConfirm onConfirm={confirmPeek} onCancel={() => setConfirmingPeek(null)} />}
+      {intro && mode.kind === 'build' && <IntroDialog key={intro.kinds.join()} kinds={intro.kinds} reason={intro.reason} onClose={closeIntro} />}
     </div>
   );
 }

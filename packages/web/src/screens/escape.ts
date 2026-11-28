@@ -44,3 +44,46 @@ export function useRestoreFocus(): void {
     [previous],
   );
 }
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keeps Tab and Shift+Tab inside `container` while it's mounted: from the last focusable element Tab wraps to the
+ * first, and back. Focus that lands outside (a click on the page behind) is brought back in.
+ */
+export function useFocusTrap(container: { readonly current: HTMLElement | null }): void {
+  useEffect(() => {
+    const focusables = () => [...(container.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+    const onKeyDown = (event: KeyboardEvent) => {
+      const root = container.current;
+      if (event.key !== 'Tab' || !root) return;
+      const items = focusables();
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const active = document.activeElement;
+      // Off the list (the dialog's heading, or outside): Tab goes to the first, Shift+Tab to the last.
+      const off = !items.includes(active as HTMLElement);
+      if (event.shiftKey && (active === first || off)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || off)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      const root = container.current;
+      if (root && event.target instanceof Node && !root.contains(event.target)) focusables()[0]?.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, [container]);
+}

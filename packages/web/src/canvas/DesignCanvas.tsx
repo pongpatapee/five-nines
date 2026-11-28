@@ -11,9 +11,11 @@ import {
   type NodeChange,
   type OnConnect,
   type OnDelete,
+  useConnection,
   useNodesInitialized,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { acceptsConnection, classifyTargets, type ConnectionDrag, type ConnectionRule } from './connecting.ts';
 import { CanvasHandleContext, DecorationsContext, EdgeRegistryContext, type EdgeGeometryRegistry } from './context.ts';
 import { FlowEdge } from './FlowEdge.tsx';
 import {
@@ -65,8 +67,15 @@ export interface DesignCanvasProps {
   onSelectionChange?: (selection: CanvasSelection | null) => void;
   /** A node is being dragged. Fires on every move with the (grid-snapped) top-left position; update `draft.layout`. */
   onNodeMove?: (id: string, position: XY) => void;
-  /** The player dragged a new connection from `edge.from`'s right handle to `edge.to`'s left handle. */
+  /** The player dragged a new connection from `edge.from`'s right handle to `edge.to`'s left handle (or back). */
   onConnect?: (edge: Edge) => void;
+  /**
+   * Editable mode: the rule for a new connection, null to accept or the reason to refuse. The canvas asks it both to
+   * accept a drop and, while a line is being drawn, to mark every node green (it would take the line) or red (it
+   * wouldn't, with the reason on hover), so the marks and the drop can't disagree. Without it, only self-loops are
+   * refused and nothing is marked.
+   */
+  connectionRule?: ConnectionRule;
   /** The player pressed Delete/Backspace. Includes edges attached to deleted nodes. Never includes the clients. */
   onDelete?: (request: DeleteRequest) => void;
 
@@ -110,6 +119,7 @@ function DesignCanvasInner({
   onSelectionChange,
   onNodeMove,
   onConnect,
+  connectionRule,
   onDelete,
   overlay,
   children,
@@ -216,17 +226,31 @@ function DesignCanvasInner({
   );
 
   const isValidConnection = useCallback<IsValidConnection<DesignFlowEdge>>(
-    (connection) => connection.source !== connection.target,
-    [],
+    (connection) => acceptsConnection(connectionRule, connectionToEdge(connection)),
+    [connectionRule],
   );
+
+  // While a line is being drawn: what each node would make of it. The selectors return strings, so the canvas
+  // re-renders as a drag starts, ends or reaches a new node, not on every pointer move.
+  const dragKey = useConnection((c) => (c.inProgress ? `${c.fromHandle.type}\u0000${c.fromNode.id}` : null));
+  const dragOver = useConnection((c) => (c.inProgress ? (c.toNode?.id ?? null) : null));
+  const connecting = useMemo(() => {
+    if (!editable || !connectionRule || dragKey === null) return null;
+    const [handle, nodeId] = dragKey.split('\u0000') as [ConnectionDrag['handle'], string];
+    return classifyTargets(nodes.map((node) => node.id), { nodeId, handle }, connectionRule);
+  }, [editable, connectionRule, dragKey, nodes]);
 
   useEffect(() => {
     onReady?.(handle);
   }, [handle, onReady]);
 
-  const decorations = useMemo(() => ({ live, marks, forecast, notes }), [live, marks, forecast, notes]);
+  const decorations = useMemo(
+    () => ({ live, marks, forecast, notes, connecting, connectingOver: connecting ? dragOver : null }),
+    [live, marks, forecast, notes, connecting, dragOver],
+  );
   const classes = ['design-canvas', `design-canvas--${mode}`];
   if (live) classes.push('design-canvas--live');
+  if (connecting) classes.push('design-canvas--connecting');
   if (className) classes.push(className);
 
   return (

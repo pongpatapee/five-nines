@@ -9,6 +9,7 @@ import { useEscape, useRestoreFocus } from '../screens/escape.ts';
 import { useCampaign } from '../screens/campaign.ts';
 import { fieldGuide, FieldGuide } from '../theme/index.ts';
 import { isMet, metEntries, specTable, type GuideEntryId, type MetEntries } from './guide.ts';
+import { introDiagram } from './intro.ts';
 
 interface GuideApi {
   met: MetEntries;
@@ -41,7 +42,7 @@ export function FieldGuideProvider({ children }: { children: ReactNode }) {
 function GuideOverlay({ met, focus, onClose }: { met: MetEntries; focus: GuideEntryId | null; onClose(): void }) {
   useEscape(onClose);
   useRestoreFocus();
-  const components = useMemo(() => met.components.map((kind) => ({ kind, table: specTable(kind) })), [met]);
+  const components = useMemo(() => met.components.map((kind) => ({ kind, table: specTable(kind), diagram: introDiagram(kind) })), [met]);
   return (
     <div className="guide-overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>
       <FieldGuide components={components} concepts={met.concepts} unmet={met.unmet} focus={focus} onClose={onClose} />

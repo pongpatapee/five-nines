@@ -122,9 +122,40 @@
 }
 
 .palette-item__hint {
+  /* Room for the "what's this?" in the card's corner. */
+  padding-right: var(--space-6);
   font-size: var(--text-sm);
   line-height: 1.35;
   color: var(--text-muted);
+}
+
+.palette__entry {
+  position: relative;
+}
+
+/* "What's this?": a small inked circle in the item's bottom corner, opening the kind's introduction card. */
+.palette-item__explain {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: var(--stroke-pen) solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper-card);
+  color: var(--ink);
+  font-family: var(--font-note);
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+
+.palette-item__explain:hover {
+  background: var(--highlighter);
 }
 
 /* ------------------------------------------------------------------ inspector */
