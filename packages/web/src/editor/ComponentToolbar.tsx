@@ -68,7 +68,10 @@ export function ComponentToolbar({ components, armed, onArm, onHover }: Componen
             onMouseEnter={() => onHover(kind)}
             onMouseLeave={() => onHover(null)}
           >
-            <ComponentArt kind={kind} size={32} />
+            <ComponentArt kind={kind} size={28} />
+            <span className="component-bar__label" aria-hidden>
+              {name.short}
+            </span>
             <span className="component-bar__tip" aria-hidden>
               <span className="component-bar__tip-product">{name.product}</span>
               <span className="component-bar__tip-concept">{name.concept}</span>

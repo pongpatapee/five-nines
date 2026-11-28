@@ -232,6 +232,7 @@ const TEXT: Audit[] = [
   { selector: ".cost-meter__preview[data-standing='close']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
   { selector: ".cost-meter__preview[data-standing='over']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
   // Building: the component bar's tooltip, the canvas hint, the panel's way back to the checks and the picked card.
+  { selector: '.component-bar__label', on: ['var(--paper-card)', 'var(--surface-hover)', 'var(--highlighter)'] },
   { selector: '.component-bar__tip-product', on: ['var(--paper-card)'] },
   { selector: '.component-bar__tip-concept', on: ['var(--paper-card)'] },
   { selector: '.component-bar__tip-price', on: ['var(--paper-card)'] },

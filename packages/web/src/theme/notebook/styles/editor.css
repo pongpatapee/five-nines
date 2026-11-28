@@ -51,21 +51,35 @@
 
 /*
  * A strip of notebook paper taped across the top of the drawing, holding the level's components as icons. It sits
- * within the band the first view leaves free (`COMPONENT_BAR_RESERVE` in editor/index.tsx: 12px down, about 60px tall).
+ * within the band the first view leaves free, which the editor measures from the bar itself.
  */
 .component-bar {
-  position: absolute;
-  top: var(--space-3);
-  left: 50%;
-  z-index: 6;
+  position: relative;
   display: flex;
+  pointer-events: auto;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
   border: var(--stroke-pen) solid var(--ink);
   border-radius: var(--radius-hand);
   background: var(--paper-card);
   box-shadow: var(--shadow-ink-sm);
-  transform: translateX(-50%) rotate(-0.4deg);
+  transform: rotate(-0.4deg);
+}
+
+/* The bar and, under it, the hint for a new player, centered over the top of the canvas. */
+.canvas-top {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 /* Tape at either end. */
@@ -93,10 +107,11 @@
 .component-bar__item {
   position: relative;
   display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 60px;
+  padding: 4px 2px 3px;
   border: var(--stroke-pen) solid transparent;
   border-radius: var(--radius-hand);
   background: transparent;
@@ -143,6 +158,19 @@
   display: grid;
 }
 
+/* The product's short name under the icon; the picked highlight covers both. */
+.component-bar__label {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--font-note);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* One tip at a time: the pointer's wins over the keyboard's. */
 .component-bar:hover .component-bar__item:not(:hover) .component-bar__tip {
   display: none;
@@ -173,11 +201,9 @@
 
 /* What the canvas tells a new player, just under the bar: a sticky note pointing up at it. */
 .canvas-hint {
-  position: absolute;
-  top: 80px;
-  left: 50%;
-  z-index: 5;
-  max-width: min(420px, calc(100% - 32px));
+  position: relative;
+  max-width: 420px;
+  margin: 0;
   padding: var(--space-2) var(--space-3);
   border: 1.6px solid var(--ink);
   border-radius: var(--radius-hand);
@@ -189,7 +215,7 @@
   line-height: 1.35;
   color: var(--ink);
   text-align: center;
-  transform: translateX(-50%) rotate(0.6deg);
+  transform: rotate(0.6deg);
   pointer-events: none;
 }
 

@@ -359,6 +359,8 @@ export interface ThemeWords {
 export interface ComponentName {
   /** The real-world example, on labels and headings: "EC2". */
   product: string;
+  /** The product in a word, where room is tight (the label under a component bar icon): "EC2", "Replicas". */
+  short: string;
   /** The generic concept, smaller beside the product, lower case: "app server". */
   concept: string;
   /** Both in running text, lower case where the product allows: "EC2 app server". */

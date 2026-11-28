@@ -22,6 +22,11 @@ describe('the component bar', () => {
     expect(html.match(/draggable="true"/g)).toHaveLength(flashSale.components.length);
   });
 
+  it('names each kind under its icon in a word, short enough for the button', () => {
+    for (const kind of flashSale.components) expect(html).toContain(`<span class="component-bar__label" aria-hidden="true">${componentNames[kind].short}</span>`);
+    for (const name of Object.values(componentNames)) expect(name.short.length, name.short).toBeLessThanOrEqual(8);
+  });
+
   it('has one stop in the tab order (the arrow keys move along it) and marks the picked kind', () => {
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);

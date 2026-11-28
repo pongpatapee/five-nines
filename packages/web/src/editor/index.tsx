@@ -7,7 +7,7 @@
  * using the pure draft operations from `canvas/`.
  */
 import { checkConnection, peakLoad, designCostUsdPerMonth, type ComponentKind, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   addNode,
   connect,
@@ -96,6 +96,18 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
     if (kind) setRawSelection(null);
   };
   useEscape(() => setArmed(null), active && armed !== null);
+
+  // The band at the top of the canvas the component bar covers, measured from the bar itself (plus a margin), so the
+  // first view fits the design below it whatever the bar's height. Measured before the canvas first frames the design.
+  const canvasTopRef = useRef<HTMLDivElement>(null);
+  const [barReserve, setBarReserve] = useState(0);
+  useLayoutEffect(() => {
+    const top = canvasTopRef.current;
+    const bar = top?.querySelector('[role="toolbar"]');
+    const canvas = top?.parentElement;
+    if (!bar || !canvas) return;
+    setBarReserve(Math.ceil(bar.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top) + BAR_MARGIN);
+  }, [level.components]);
 
   // The cost of what the player is reaching for, shown on the meter above Run: the kind under the pointer on the bar,
   // else the picked one (as added), else the option hovered in the inspector of the selected node.
@@ -259,15 +271,17 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
           onDelete={handleDelete}
           onReady={handleReady}
           onPaneClick={handlePaneClick}
-          reserveTop={COMPONENT_BAR_RESERVE}
+          reserveTop={barReserve}
           deleteKey={active}
         />
-        <ComponentToolbar components={level.components} armed={armed} onArm={arm} onHover={setHoveredKind} />
-        {hint && (
-          <p className="canvas-hint" role="status" data-stage={armed ? 'armed' : draft.design.nodes.length === 0 ? 'place' : 'connect'}>
-            {hint}
-          </p>
-        )}
+        <div className="canvas-top" ref={canvasTopRef}>
+          <ComponentToolbar components={level.components} armed={armed} onArm={arm} onHover={setHoveredKind} />
+          {hint && (
+            <p className="canvas-hint" role="status" data-stage={armed ? 'armed' : draft.design.nodes.length === 0 ? 'place' : 'connect'}>
+              {hint}
+            </p>
+          )}
+        </div>
       </div>
       <aside className="editor-sidebar" aria-label="Build tools">
         <div className="editor-sidebar__scroll">
@@ -296,8 +310,5 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
   );
 }
 
-/**
- * Px at the top of the canvas the floating component bar covers (its 12px offset, its height and a margin): the
- * first view fits the design below it. Matches `.component-bar` in the theme's editor.css.
- */
-export const COMPONENT_BAR_RESERVE = 84;
+/** Space kept between the component bar and the design in the first view. */
+const BAR_MARGIN = 12;
