@@ -9,7 +9,7 @@
   ],
   "debrief": [
     "Straight from the bucket, Europe and Asia wait a round trip across an ocean: 55% of segments arrive late. No server size fixes the speed of light.",
-    "A CDN answers from an edge 10 ms away. A miss still crosses the ocean, so Europe's and Asia's edges must hit over 98% of the time. A one-minute TTL forgets the long tail; an hour keeps it.",
+    "A CDN answers from an edge 10 ms away. Misses still cross the ocean, so the far edges must hit 98%. A one-minute TTL forgets; an hour remembers.",
     "In an interview: put static content behind a CDN, give it long cache lifetimes, and version the file names so a change is a new object, not a stale one."
   ],
   "components": ["blobStorage", "cdn"],

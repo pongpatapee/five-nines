@@ -9,7 +9,7 @@
   ],
   "debrief": [
     "When a region goes dark, everyone lands on the survivor. Europe sized for its own 45% gets all 8,000 requests: 80 vCPUs of work.",
-    "DNS needs 3 failed checks to notice: 30 to 90 seconds of viewers sent into the dark. Retrying in the other region hides it, at the price of a trip across the Atlantic.",
+    "DNS needs 3 failed checks to notice: 30 to 90 seconds of viewers sent into the dark. Retrying in the other region hides that, slower but alive.",
     "In an interview: every region needs room for the traffic of the one it backs up, health checks decide how fast you fail over, and clients should retry somewhere else."
   ],
   "components": ["appServer", "loadBalancer", "dns"],

@@ -40,6 +40,14 @@ Known shortcuts in the engine as built. Each one should either stay documented i
 - A level has either a data tier or payments, not both.
 - The database is costed in read-equivalents: a write costs `readsPerSec ÷ writesPerSec` reads. A replica serves `reads ÷ count` and replays every write at half what it cost the primary. Its lag is `0.2 s ÷ (1 − utilization)` (utilization capped at 98% for this), plus a backlog that grows by `1 − 1/utilization` seconds per second while it's overloaded and drains by `1/utilization − 1` per second after.
 - A read-after-write read is stale if its gap since the write (exponential, the level's mean) is under the replica lag and outside the read-your-writes window.
+- **Distance** (`world.ts`): a request from a user near region A to a machine in region B pays one round trip, 20 ms plus the A–B round trip (us–eu 75 ms, us–ap 220 ms, eu–ap 170 ms). Connections are kept alive, so there is no handshake; within a region, hops cost nothing extra. Each request's area is drawn from the level's user shares; levels without regions make no extra draw, so their runs are unchanged.
+- A level with regions has no data tier and no payments: a database in one region behind servers in three would add the cross-region trip to every query, a second lesson per page.
+- **Media** requests go to the media entry (a CDN, or the bucket directly) and use no CPU; the rest go to the dynamic entry. One request is one object; its size only sets how many fit in an edge.
+- **CDN edges** are one cache per user area, each warming on its own with the ElastiCache hit-rate model (key popularity, TTL, capacity of 500 GB ÷ object size). A hit costs 11 ms. A miss costs 1 ms plus the user's own round trip to the bucket plus S3's 30 ms first byte: the edge is on the user's way, so the miss pays the same distance as a direct GET. Edges never fail.
+- **S3** answers a GET in its 30 ms first byte plus the trip, serves 5,500 GETs a second and refuses the excess as `throttled`. It sits in one region and survives a region outage (S3 is built across zones).
+- **DNS** (latency-based routing) sends each area to the nearest target in rotation. It health-checks every 10 or 30 s; 3 failures in a row take a target out, 3 good checks put it back. If nothing is in rotation, every target is treated as in rotation (Route 53's fail-open). A lookup's own TTL is not modeled: a user follows the new answer as soon as DNS changes it. With retries, a request refused by a dark region tries the next-nearest region once, paying the trip to the dark region and the connect failure on top.
+- **A region outage** darkens every app server and load balancer in the busiest region (most app-server arrivals so far, the first offered region on a tie), from `atSec` to `untilSec` or the end of the run. Their requests fail as `region_down` at once (a refused connection, not a timeout).
+- **Usage billing.** CDN requests ($1 per million) and S3 GETs ($0.40 per million) and storage ($0.023 per GB-month) are priced for a 30-day month at the run's average request rate, at list prices. Data transfer out is not billed: every design sends the same bytes to the same users. So a CDN costs more per request than the bucket, which is honest for request pricing and leaves the decision to latency and the GET limit. DNS is $1 a month plus $1 per target, doubled for 10-second checks.
 
 ### Workload model
 
@@ -63,7 +71,9 @@ The workload model is what keeps "add a cache" from fixing everything. Each leve
 | Shards | size, count (2–16), shard key | a hot key puts all its load on one shard. Built; each shard priced as a database |
 | Queue + workers | max depth (queue size), worker count | fast response to the producer, but the backlog has a deadline. Built; $60/month per worker, 30 charges in flight each |
 | Payment provider | none (placed so the player draws the call) | refuses calls over its rate limit; free. Built |
-| CDN | cache rules | absorbs the static share at the edge with low latency, which cuts load on the servers (the origin) |
+| CDN (CloudFront) | TTL (1 min, 1 h, 1 day, 1 week) | absorbs the static share at the edge with low latency; each area's edges warm on their own, and misses pay the trip to the origin bucket. Built; $1 per million requests |
+| Blob storage (S3) | region | first byte 30 ms plus the trip; 5,500 GETs a second, the rest refused. Built; billed per GET and GB |
+| DNS (Route 53) | health-check interval (10 or 30 s), retry in another region | sends each user to the nearest region in rotation; takes a dark region out after 3 failed checks. Built; $1 plus $1 per region a month, doubled for 10 s checks |
 
 ### Availability and cost
 
@@ -143,7 +153,7 @@ Levels are listed here by id. Ids are permanent (saves key on them) and numbered
     - Estimate: 300,000 sale orders must all be charged within 150 s of the sale starting: 2,000 a second.
     - The traps: charging synchronously (300 ms per request, and three charges in four refused during the sale); 10 workers (1,000 a second, so orders miss the deadline from about t=190s); a 100,000-message queue (full twelve seconds into the sale); 30 workers (the provider caps them at 2,500, and the unused five break the budget).
     - Intended solution: a large queue and 22 workers ($1,945). Deviations: the deadline is 2 minutes, not 5 (a 30-second spike never threatens a 5-minute one), and the provider is a component the player places, so the synchronous call is something they draw.
-### Chapter 4: Worldwide (plan)
+### Chapter 4: Worldwide (built)
 
 Everything Tube, a video site, goes worldwide. Chapters 1 to 3 scaled one region; every lesson here is about **distance**, which no machine fixes: a round trip from Singapore to Virginia takes about 220 ms however many servers wait at the end of it. Each concept level teaches one idea, each has a constraint that more or bigger machines can't meet, and the capstone puts them together. The levels follow the order a real video site meets them: first the media, then the pages, then losing a region.
 
@@ -151,17 +161,25 @@ Everything Tube, a video site, goes worldwide. Chapters 1 to 3 scaled one region
     - Why: the first thing a global product hits is that its files are far from most of its users. Media is static, so it can be copied near them. The lesson is the CDN, and the idea that decides whether it works: the hit rate, from how popular the objects are and how long each edge keeps them.
     - Media only: users in North America, Europe and Asia fetch the trailer's video segments and thumbnails from an S3 bucket in us-east-1. p99 is on time to first byte.
     - Machines can't fix it: S3 straight from Singapore is a 240 ms round trip, over the limit. A CDN edge answers in about 10 ms, but only on a hit: a miss still travels to the origin, so the far users' edges must hit nearly every time.
-    - S3 gets its first job here, as the CDN's origin: first byte, its per-prefix rate limit, and billing by use.
+    - S3 gets its first job here, as the CDN's origin: first byte, its GET limit, and billing by use.
+    - Built: 1,500 climbing to 4,000 req/s, all media: 2,000 video segments (Zipf 0.8, 2 MB each), users 45% North America, 35% Europe, 20% Asia, one region offered (us-east-1). p99 ≤ 100 ms, $12,000. A direct GET is 50 ms from North America, 125 ms from Europe, 270 ms from Asia; a hit is 11 ms anywhere. Napkin: the far users are 55% of requests, so 1% ÷ 55% may miss: a 98.2% edge hit rate.
+    - Passes: a CDN with a 1-hour or a 1-day TTL (both mastered, about $10,008). Fails: the bucket straight to users (latency, p99 270 ms, $4,003); a CDN with a 60-second TTL (latency, p99 126 ms: the edges forget the long tail).
 13. **Closer to Home** (multi-region and latency-based routing; Everything Tube · the home feed)
     - Why: a CDN can't cache what's different for every user. Dynamic requests have to be served by servers, and the only way to make them fast far away is to run servers there.
     - CPU-only requests (the Getting Online model), from three areas with different shares. p99 on the full request.
     - Machines can't fix it: any number of servers in us-east-1 leaves Asia 240 ms away. The fix is app servers in each region behind Route 53's latency-based routing, each region sized for its own area's share (the napkin: vCPUs in the busiest region).
+    - Built: 4,000 climbing to 10,000 req/s, 10 ms of CPU, users 50% / 30% / 20%, all three regions offered. p99 ≤ 80 ms, $4,800. Napkin: 10,000 × 50% × 10 ms = 50 vCPUs in us-east-1.
+    - Passes: DNS in front of a load balancer and app servers in each region, 4 / 3 / 2 xlarge ($4,399, p99 69 ms) or 8 / 5 / 4 large ($4,159). Fails: one big region (latency: Asia 287 ms); two regions (latency: Asia 236 ms); three equal regions of 3 xlarge (North America's 104% busy).
 14. **Lights Out** (regional failover; Everything Tube · launch week)
     - Why: once you're in two regions, a whole region becoming unreachable is a failure you can survive. Page 3's lesson one level up: a spare region, and retries to cover the gap until health checks notice.
     - CPU-only, two areas. At some point the busiest region goes dark.
     - Machines can't fix it: a region with any number of servers goes dark all at once. Traps: one region; two regions sized for their own share (the survivor overloads); two spare-sized regions without retries (DNS health checks take 30 seconds to notice, and the dead region's share fails meanwhile).
+    - Built: 3,000 climbing to 8,000 req/s, 10 ms of CPU, users 55% North America and 45% Europe, both regions offered; us-east-1 goes dark at 63 s for the rest of the run. p99 ≤ 200 ms, $6,000. Napkin: 80 vCPUs at the peak, all of which the survivor carries.
+    - Passes: DNS with retries, 4 xlarge in us-east-1 and 6 in eu-west-1 ($4,853, p99 153 ms); 6 + 6 with 10-second checks ($5,815). Fails: one region of 7 xlarge (availability 33%); 4 + 3 with no room to spare (Europe 167% busy after the outage); room to spare without retries (72.7%: 30-second checks need up to 90 s to notice).
 15. **Everything Tube** (capstone, launch day)
     - Media through a CDN from an S3 origin, plus the watch page served from several regions behind latency-based routing, and a region outage. Combines the three concepts, with a budget that leaves no room for doing it the expensive way.
+    - Built: 6,000 climbing to 14,400 req/s, half of them video (3,000 segments), the rest 10 ms of CPU; users 45% / 35% / 20%; the busiest region (us-east-1) goes dark at 72 s. p99 ≤ 200 ms, $25,000. Napkin: Europe carries its own 35% plus North America's 45% of the page requests after the outage: 14,400 × 50% × 80% × 10 ms = 57.6 vCPUs.
+    - Passes: a CDN with a 1-hour TTL, DNS with retries, 3 / 5 / 2 xlarge ($23,090); a 1-day TTL with 10-second checks and 6 / 9 / 3 large ($22,611). Fails: no CDN (7,200 GETs a second against the bucket's 5,500: throttled, and slow far away); us-east-1 and ap-southeast-1 only (Europe 325 ms after the outage); 3 / 2 / 2 with no room in Europe (180% busy after the outage); everything but retries (10% lost before DNS notices).
 
 **What the engine gains, and only what these levels use:**
 
@@ -170,7 +188,7 @@ Everything Tube, a video site, goes worldwide. Chapters 1 to 3 scaled one region
 - **A region outage event** (`regionOutage`): the busiest region's servers and load balancers go dark. S3 rides it out (it is designed across zones; a level that takes storage down with its region would need a second bucket and origin failover).
 - **Media** (`workload.media`): a share of requests that fetch static objects (count, size, popularity), instead of the app tier's CPU work. A level is media, dynamic, or both. This is the static/dynamic split the workload model always planned, not general request classes: those wait for Reviews and Tickets.
 - **CloudFront (`cdn`).** An edge cache in every area, each holding the most popular objects that fit and keeping them for the TTL; its hit rate comes from the same cache model as ElastiCache, per area. Misses go to the origin bucket.
-- **S3 (`blobStorage`), modeled.** Time to first byte, a per-prefix GET limit that refuses the excess (`throttled`), and billing by use.
+- **S3 (`blobStorage`), modeled.** Time to first byte, a GET limit that refuses the excess (`throttled`), and billing by use. Every object sits under one fixed key prefix, so the limit is one prefix's 5,500 GETs a second; spreading keys over prefixes is not a choice the game offers.
 - **Usage billing.** CloudFront and S3 are billed for a 30-day month at the run's average rate, at list prices. Data transfer out isn't billed: every design sends the same bytes to the same users, so it never decides anything here.
 
 **Left for later**, each with its reason:
@@ -216,20 +234,20 @@ Players should reach the canvas and press Run within seconds, and learn each ide
 - **The trade-off line.** After a pass, and only then, so it never spoils: the player's design in a few words with its cost, and every reference solution that chooses differently ("Your design: 6 medium servers (1 spare), load balancer + retries, medium database, $1,045/mo (the reference design). Also passes: 4 large servers (1 spare), …, $1,285/mo"). `designComparison` in `theme/situations.ts` boils each design down to its choices (parts, sizes, counts, cache and replica options, a load balancer and its retries, and in a level with a crash whether the app servers still keep up after losing one, from `peakLoad`); the theme words them.
 - **Where the explanations went.** The concepts the old briefings explained now live in the callout (what failed and why), the debrief (three short bullets), and the field guide, which gained two concepts: *Scaling up and out* (from page 2) and *A spare server (N+1)* (from page 3).
 
-### Word budgets (chapter 1, enforced by `test/word-budget.test.ts`)
+### Word budgets (chapters 1 and 4, enforced by `test/word-budget.test.ts`)
 
-| Text | Budget | Chapter 1 now |
-|---|---|---|
-| The founder's line on the briefing card | ≤ 20 words | 11 to 16 |
-| The goal line | ≤ 20 words | 10 to 14 |
-| Everything visible on the briefing card before "more" (rendered, without the numbers drawn) | ≤ 60 words | 47 to 52 (was 100 to 206 before building, plus the napkin question) |
-| All-hands bubbles | ≤ 45 words in all | 40 (was 102 words of scene) |
-| The failure callout, on every known wrong answer | ≤ 25 words | 10 to 21 |
-| The debrief | ≤ 3 bullets of ≤ 30 words | 3 bullets, 21 to 30 words (was 3 to 5 paragraphs of up to 71) |
-| The title page, beyond "Five Nines" (rendered, buttons included, the sound toggle not) | ≤ 28 words | 26 or 27, by the player's title |
-| The staff ID on the contents page (rendered, the ladder's titles included, the badge list behind the seals not) | ≤ 55 words | 48 to 54, by rank |
+| Text | Budget | Chapter 1 now | Chapter 4 now |
+|---|---|---|---|
+| The founder's line on the briefing card | ≤ 20 words | 11 to 16 | 13 to 15 |
+| The goal line | ≤ 20 words | 10 to 14 | 9 to 15 |
+| Everything visible on the briefing card before "more" (rendered, without the numbers drawn) | ≤ 60 words | 47 to 52 (was 100 to 206 before building, plus the napkin question) | within budget |
+| All-hands bubbles | ≤ 45 words in all | 40 (was 102 words of scene) | 40 |
+| The failure callout, on every known wrong answer | ≤ 25 words | 10 to 21 | 12 to 21 |
+| The debrief | ≤ 3 bullets of ≤ 30 words | 3 bullets, 21 to 30 words (was 3 to 5 paragraphs of up to 71) | 3 bullets, 20 to 30 words |
+| The title page, beyond "Five Nines" (rendered, buttons included, the sound toggle not) | ≤ 28 words | 26 or 27, by the player's title | — |
+| The staff ID on the contents page (rendered, the ladder's titles included, the badge list behind the seals not) | ≤ 55 words | 48 to 54, by rank | — |
 
-Plain American English, short and concrete; only the founder is funny. Later chapters may keep their longer copy until they get goal lines.
+Plain American English, short and concrete; only the founder is funny. Chapters 2 and 3 keep their longer copy until they get goal lines.
 
 ### Build
 
@@ -261,22 +279,22 @@ Plain American English, short and concrete; only the founder is funny. Later cha
 - A reference section of the notebook, opened from the top bar on any level, and from "More in the field guide" links in the napkin working, the hints and the inspector of each component.
 - It shows only what the player has met: the components of every level they can open, and each concept from the level that introduces it (availability and the nines, p99 and the 70% rule on page 1; the error budget on page 3). Entries still to come are counted, never named. `?unlock=all` opens them all. The game decides what's met (`guide/guide.ts`); a link to an entry not yet met draws nothing.
 - Per component: what it does in one sentence, how its capacity works with a worked example (an app server does 1,000 ÷ CPU ms requests a second per vCPU; a database write costs reads/s ÷ writes/s reads; a cache's memory and TTL against how popular the keys are; replicas, shards, queue workers, the provider, the load balancer), its full spec table generated from the catalog, and its gotchas (the cache starts empty; replicas lag most when busy; the balancer sends to a dead server until health checks notice).
-- Concepts: the nines, p99, the 70% rule and the error budget, each with one example. Every figure in the worked examples is computed from the catalog.
+- Concepts: the nines, p99, the 70% rule, the error budget, scaling, a spare server and distance (from page 12), each with one example. Every figure in the worked examples is computed from the catalog.
 
 ### Progression and rewards (built)
 
 Pure functions in `packages/web/src/progression/`, over saved progress and run results; the theme only words and draws them.
 
-- **Nines are the currency.** A level pays the nines of its best grade: 3 for a pass, 4 for a star, 5 for mastered (55 across the eleven built levels; each new level adds 5). Replaying never pays twice, only a better grade pays the difference. The contents page shows the running total; the grade card ticks it up one nine at a time.
+- **Nines are the currency.** A level pays the nines of its best grade: 3 for a pass, 4 for a star, 5 for mastered (75 across the fifteen built levels; each new level adds 5). Replaying never pays twice, only a better grade pays the difference. The contents page shows the running total; the grade card ticks it up one nine at a time.
 - **Unlocks.** A level opens when the one before it is passed. A chapter also needs enough nines in total: Growing Pains 13, Hypergrowth 25, Worldwide 39 (every earlier page passed plus one, four and six tiers above a pass; they rose by 3, 3 and 3 when Everything Links joined chapter 1). A level the player already has a grade on always stays open, so older saves (from builds where everything was open) lose nothing. Locked pages show on the map with a padlock and say what opens them. `?unlock=all` before the `#` opens everything for testing, without touching the save.
 - **Badges** (once earned, kept):
   - *Right-sized*: passed for no more than the level's cheapest reference solution costs. Judged by cost rather than by how busy the machines are: sizes come in fixed steps, so a right answer can sit well under the 70% the game teaches (level 1's large server is 44% busy), and a busyness floor would reward running hot. No tolerance: costs are exact catalogue sums. A test checks every level's cheapest reference earns it.
-  - *N+1*: passed a level with a scripted crash, the crashed node's survivors never above 85% (the hot line) afterwards.
+  - *N+1*: passed a level with a scripted crash, the crashed node's survivors never above 85% (the hot line) afterwards; or a level with a region outage, every app server still lit never above 85% after it.
   - *Penny Pincher*: mastered for at most 80% of the budget.
   - *Five Nines Club*: mastered every level of a chapter.
   - *Napkin Wizard*: the estimate bonus (within 10%) on 3 levels.
   The staff ID on the contents page shows every badge as a seal, inked or pencilled, and opens onto how to earn each; the grade card stamps new ones, handed over by a cast member.
-- **Promotions** (`progression/promotion.ts`): the player's title climbs once per written chapter, derived from best grades, never saved. The rule, in one place: a chapter promotes when its capstone is passed, or its last level when it has no capstone yet, so a future capstone takes over by data alone. Today: Everything Links (chapter 1), Bank Balance (chapter 2) and Flash Sale (chapter 3). `nextPromotion` names the next rung (always after the current title, so the ladder only climbs) and how many of its chapter's pages are passed. The contents page shows the title on the player's staff ID, with the ladder and the next step; the run that earns one ends its payout reveal with the founder handing it over, to a gong. The titles and scenes are the theme's (`story.promotions`).
+- **Promotions** (`progression/promotion.ts`): the player's title climbs once per written chapter, derived from best grades, never saved. The rule, in one place: a chapter promotes when its capstone is passed, or its last level when it has no capstone yet, so a future capstone takes over by data alone. Today: Everything Links (chapter 1), Bank Balance (chapter 2), Flash Sale (chapter 3) and Everything Tube (chapter 4, whose title, Engineer, is a proposal awaiting the owner). `nextPromotion` names the next rung (always after the current title, so the ladder only climbs) and how many of its chapter's pages are passed. The contents page shows the title on the player's staff ID, with the ladder and the next step; the run that earns one ends its payout reveal with the founder handing it over, to a gong. The titles and scenes are the theme's (`story.promotions`).
 - **Cost as a second score.** The grade card shows the money left under budget, and the boss reacts to it.
 - **Saved progress** is versioned inside its key (`five-nines:v1`; version 2 adds badges, 3 peeks and kept designs, 4 the all-hands seen). A version 1 save loads intact and is awarded the badges its grades and estimates already earn. A save the build can't read is copied to `five-nines:unreadable-backup` before anything could overwrite it, and if that copy fails the game doesn't write at all.
 
@@ -284,10 +302,10 @@ Pure functions in `packages/web/src/progression/`, over saved progress and run r
 
 The campaign is a story: **Everything Labs**, a startup that launches a product a quarter, each named "Everything ___" (full premise in `docs/story/everything-labs.md`). The player joins as a Synergy Intern; the founder, Chad Visionary, dreams the products up on stage; the player makes them survive launch day.
 
-- **Arc.** Each chapter opens with an all-hands where the founder unveils the quarter's products, runs through the concept levels (everyday work on those products) and ends on launch day: a capstone where there is one, and a promotion. Chapter 1 is Everything Links (waitlist, going viral, launch week, launch day); chapter 2 News, Chat and Pay; chapter 3 Social, the Store and the Drop.
+- **Arc.** Each chapter opens with an all-hands where the founder unveils the quarter's products, runs through the concept levels (everyday work on those products) and ends on launch day: a capstone where there is one, and a promotion. Chapter 1 is Everything Links (waitlist, going viral, launch week, launch day); chapter 2 News, Chat and Pay; chapter 3 Social, the Store and the Drop; chapter 4 Everything Tube going worldwide (the trailer, the home feed, launch week, launch day).
 - **Level titles stay** (they name the concept); the product is a subtitle beside the title on the contents card and the briefing ("Everything Links · launch day").
 - **All-hands.** A chapter's title page as one panel ("Play first" above), shown once, the first time the player opens one of its levels (save version 4 records it), and reopenable from its label on the map (`#/all-hands/<chapter id>`).
-- **Memos.** Each briefing card opens with the founder's hype, a goal line (chapter 1 so far), then Erasmus's translation as one margin line; the plain briefing sits behind "more". The plain briefing and the numbers box stay the source of truth. Erasmus's translation is worded from `levelNumbers`, and a test checks every number in it is in the numbers box (or is the 70% rule).
+- **Memos.** Each briefing card opens with the founder's hype, a goal line (chapters 1 and 4 so far), then Erasmus's translation as one margin line; the plain briefing sits behind "more". The plain briefing and the numbers box stay the source of truth. Erasmus's translation is worded from `levelNumbers`, and a test checks every number in it is in the numbers box (or is the 70% rule).
 - **Tone.** The comedy lives in the founder, the product names and Doug's stamp. Numbers and lessons are played straight and never contradict the sim. The founder never states a number (tested). Events are never timed. Funny, not mean; no real companies or shows referenced.
 - **Coworkers in copy only.** Doug (the Naming Department, a rubber stamp that only says EVERYTHING) stamps each product name; Bex (Head of Growth) explains where traffic comes from, on sticky notes. Neither is a cast role.
 

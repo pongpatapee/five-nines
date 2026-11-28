@@ -85,7 +85,7 @@ One promotion per chapter, handed out by the founder on the gong stage. The titl
 | End of Growing Pains (Bank Balance today; Everything Reviews later) | Paradigm Architect | "You didn't just shift the paradigm. You built it a house." |
 | End of Hypergrowth (Flash Sale today; Everything Tickets later) | Chief Disruption Officer | "There's only one CDO at Everything Labs, and it used to be me. I'm promoting myself to Visionary Emeritus." |
 | During Worldwide | (being workshopped) | A whiteboard of rejected titles grows each level: "Head of Tomorrow," "VP of Yes," "Chief Officer of Officers." |
-| Worldwide capstone ships | Open | One option: Doug finally names something that isn't "Everything ___". His stamp says "ENGINEER." |
+| Everything Tube ships (end of Worldwide) | Engineer (proposed; alternative: Chief Everything Officer) | "We workshopped a lot of titles for this. Doug said no to all of them." Doug stamps the plain word: ENGINEER. Built as proposed, awaiting the owner. |
 
 ## 4. Chapter-by-chapter map
 
@@ -123,7 +123,7 @@ Renames only. Every number below is the level's JSON. "Fit" flags where the stor
 
 ### Chapter 4: Worldwide (all-hands: Everything Tube is coming)
 
-The planned levels in `docs/design.md` fit as more work: **Double Charge** is an Everything Drop postmortem, **Around the World** is the company going global, and the old URL-shortener capstone's region failure and partition become a callback level, **Everything Links Worldwide** (short links tolerate conflicting writes: the CAP lesson design.md wanted). Capstone: **Everything Tube**.
+Built (`docs/design.md`, "Chapter 4"): Around the World (Everything Tube · the trailer, a CDN), Closer to Home (the home feed, three regions behind DNS), Lights Out (launch week, a region goes dark) and the Everything Tube capstone (launch day). The all-hands is one panel: Chad on video being "the new everything", going worldwide, and Bex's map of pins. Still planned as more work: **Double Charge** is an Everything Drop postmortem, **Around the World** is the company going global, and the old URL-shortener capstone's region failure and partition become a callback level, **Everything Links Worldwide** (short links tolerate conflicting writes: the CAP lesson design.md wanted). Capstone: **Everything Tube**.
 
 ## 5. Capstone designs
 
@@ -232,5 +232,5 @@ Questions 1–6 and 8 are settled (section 0). Still open:
 4. **A database in chapter 1.** May the Links capstone introduce RDS?
 5. **Capstone grading.** Same tiers and one budget? A napkin-math step, and with which quantity? (A "database load at peak" estimate would suit Links; it doesn't exist yet.)
 6. **Ship order.** Ship Links first and the other capstones as the engine catches up, or hold them all?
-7. **The final title**, and whether Doug's "ENGINEER" stamp is the payoff.
+7. **The final title.** Built as "Engineer", Doug's plain stamp; "Chief Everything Officer" is the alternative. Owner to confirm.
 8. **Smudge** as production itself rather than a coworker (recommended, to keep "no villain" true)?

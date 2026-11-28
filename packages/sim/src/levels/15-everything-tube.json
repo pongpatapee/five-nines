@@ -10,7 +10,7 @@
   "debrief": [
     "The CDN carries the video: it keeps the bucket under its limit and Asia's segments 10 ms away. Without it, the bucket refuses a quarter of them at the peak.",
     "The feed needs Asia's own region, and a third one to fail over to: when Virginia goes dark, Europe is close enough for North America, and needs room for both.",
-    "That's the whole book in one launch: spare capacity, caching, retries, distance. In an interview, a global design starts with where the users are and what happens when a region dies."
+    "The whole book in one launch: spare capacity, caching, retries, distance. In an interview, a global design starts with where the users are and what happens when a region dies."
   ],
   "components": ["appServer", "loadBalancer", "dns", "cdn", "blobStorage"],
   "durationSec": 180,
