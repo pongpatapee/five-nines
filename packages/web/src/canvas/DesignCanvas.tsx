@@ -11,6 +11,7 @@ import {
   type NodeChange,
   type OnConnect,
   type OnDelete,
+  useNodesInitialized,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CanvasHandleContext, DecorationsContext, EdgeRegistryContext, type EdgeGeometryRegistry } from './context.ts';
@@ -120,6 +121,16 @@ function DesignCanvasInner({
   const editable = mode === 'editable';
   const [registry] = useState<EdgeGeometryRegistry>(() => new Map());
   const handle = useCreateCanvasHandle(registry);
+
+  // The first view: once the nodes are measured, the design sits at the left with room to build towards the right,
+  // rather than React Flow's centred fit view. Only once, so the player's own panning is never undone.
+  const nodesInitialized = useNodesInitialized();
+  const framed = useRef(false);
+  useEffect(() => {
+    if (!nodesInitialized || framed.current) return;
+    framed.current = true;
+    void handle.fitView({ durationMs: 0, padding: 0.15 });
+  }, [nodesInitialized, handle]);
 
   // Selection: controlled when the parent passes `selection`, otherwise tracked here.
   const [ownSelection, setOwnSelection] = useState<CanvasSelection | null>(null);
@@ -251,8 +262,6 @@ function DesignCanvasInner({
             preventScrolling={panZoom}
             minZoom={MIN_ZOOM}
             maxZoom={2}
-            fitView
-            fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
           >
             {/* Graph paper that pans and zooms with the design: a fine grid, and a heavier line every five squares. */}
             <Background id="minor" variant={BackgroundVariant.Lines} gap={GRID_MINOR} lineWidth={1} color="var(--grid-minor)" />
