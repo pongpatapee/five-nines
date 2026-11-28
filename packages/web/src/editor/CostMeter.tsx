@@ -4,7 +4,7 @@ import { budgetStanding, type BudgetStanding, type CostPreview } from './cost.ts
 export interface CostMeterProps {
   costUsdPerMonth: number;
   budgetUsdPerMonth: number;
-  /** A pending choice's change (a hovered or picked component, a hovered size or count), or null. Build mode only. */
+  /** A pending choice's change (a hovered or picked component, a hovered size or count), or null. */
   preview?: CostPreview | null;
 }
 
@@ -29,8 +29,8 @@ const STANDING_MARK: Record<BudgetStanding, string | null> = { under: null, clos
 const share = (cost: number, budget: number) => (budget > 0 ? Math.min(1, Math.max(0, cost / budget)) : 1);
 
 /**
- * The monthly cost against the level budget, in the page's top bar in every mode (docs/design.md, "The cost meter"): the
- * figure and a thin bar, ink while comfortably under, amber with "!" past 90%, red with "✕" over. In build mode a
+ * The monthly cost against the level budget, in the editor's side panel just above Run (docs/design.md, "The cost
+ * meter"): the figure and a thin bar, ink while comfortably under, amber with "!" past 90%, red with "✕" over. In build mode a
  * pending choice shows its change beside it and a dashed tick on the bar where the total would land.
  */
 export function CostMeter({ costUsdPerMonth, budgetUsdPerMonth, preview = null }: CostMeterProps) {

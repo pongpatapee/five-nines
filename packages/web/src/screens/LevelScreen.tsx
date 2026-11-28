@@ -1,5 +1,4 @@
 import {
-  designCostUsdPerMonth,
   LEVELS,
   validateDesign,
   type ComponentKind,
@@ -29,8 +28,6 @@ import { HintsDialog } from './HintsDialog.tsx';
 import { IntroDialog } from './IntroDialog.tsx';
 import { useHints } from './useHints.ts';
 import { EstimateStep } from './EstimateStep.tsx';
-import { CostMeter } from './CostMeter.tsx';
-import { costPreview, type CostPreview } from './cost.ts';
 import { BriefingPanel } from './BriefingPanel.tsx';
 import { useCampaign } from './campaign.ts';
 import { INITIAL_MODE, levelModeReducer, type LevelMode, type ResultView } from './levelMode.ts';
@@ -54,9 +51,6 @@ function LevelPage({ level }: LevelScreenProps) {
   const guide = useFieldGuide();
   const [mode, dispatch] = useReducer(levelModeReducer, INITIAL_MODE);
   const [briefingCollapsed, setBriefingCollapsed] = useState(false);
-  // The design a pending choice in the editor would make (a hovered or picked component, a hovered size or count): the
-  // top bar's cost meter shows the change. Only the editor sets it, and it clears it as it goes.
-  const [previewDesign, setPreviewDesign] = useState<Design | null>(null);
   const [debriefOpen, setDebriefOpen] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
   // Meeting a component: decided once as the page opens (after its chapter's all-hands, which comes first), from the
@@ -198,8 +192,6 @@ function LevelPage({ level }: LevelScreenProps) {
         level={level}
         levelNumber={levelIndex + 1}
         mode={mode}
-        cost={designCostUsdPerMonth(shownDraft.design)}
-        preview={mode.kind === 'build' ? costPreview(draft.design, previewDesign, level.requirements.budgetUsdPerMonth) : null}
         onShowSolution={mode.kind === 'build' || mode.kind === 'result' ? showSolution : null}
         solutionLabel={solutionCosts ? cast.giveUp.show : cast.giveUp.showFree}
         onSwitchBack={mode.kind === 'build' && stashed ? handleSwitchBack : null}
@@ -229,7 +221,6 @@ function LevelPage({ level }: LevelScreenProps) {
                 onRun={handleRun}
                 onReset={handleReset}
                 notice={mode.notice}
-                onCostPreview={setPreviewDesign}
                 active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen && !intro}
               />
               {estimateOpen && level.estimate && (
@@ -329,8 +320,6 @@ function TopBar({
   level,
   levelNumber,
   mode,
-  cost,
-  preview,
   onShowSolution,
   solutionLabel,
   onSwitchBack,
@@ -342,10 +331,6 @@ function TopBar({
   level: Level;
   levelNumber: number;
   mode: LevelMode;
-  /** The shown design's monthly cost: the draft while building, the run's snapshot after. */
-  cost: number;
-  /** What a pending choice in the editor would change it to; null outside build mode. */
-  preview: CostPreview | null;
   /** The solution page, behind a confirm while it costs something. Null when it can't open now. */
   onShowSolution: (() => void) | null;
   solutionLabel: string;
@@ -381,7 +366,6 @@ function TopBar({
         ))}
       </ol>
       <div className="topbar__actions">
-        <CostMeter costUsdPerMonth={cost} budgetUsdPerMonth={level.requirements.budgetUsdPerMonth} preview={preview} />
         {onOpenEstimate && (
           <button type="button" className="btn btn--sm btn--ghost topbar__estimate" onClick={onOpenEstimate}>
             Napkin math

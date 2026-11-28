@@ -15,7 +15,7 @@ export interface InspectorProps {
   /** Already resolved against the draft: never points at something that doesn't exist. */
   selection: CanvasSelection;
   onNodeChange(node: NodeSpec): void;
-  /** The node a hovered option would make, or null: the top bar's cost meter previews it. */
+  /** The node a hovered option would make, or null: the cost meter above Run previews it. */
   onNodePreview(node: NodeSpec | null): void;
   onDelete(): void;
 }

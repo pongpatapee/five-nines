@@ -11,7 +11,7 @@ export interface ComponentToolbarProps {
   armed: ComponentKind | null;
   /** Pick a kind (its card shows in the side panel), or put it down again (null). */
   onArm(kind: ComponentKind | null): void;
-  /** The kind under the pointer, or null: the top bar's cost meter previews adding it. */
+  /** The kind under the pointer, or null: the cost meter above Run previews adding it. */
   onHover(kind: ComponentKind | null): void;
 }
 

@@ -5,7 +5,7 @@ import { clampWhole } from './config.ts';
 /**
  * Lets a control show what a choice would do before it's made: hovering an option calls this with a function that
  * makes the choice, which the provider (`NodeFields`) runs as a preview instead of a change; leaving calls it with null.
- * The top bar's cost meter shows the result. No provider, no preview.
+ * The cost meter above Run shows the result. No provider, no preview.
  */
 export const ChoicePreview = createContext<((choose: (() => void) | null) => void) | null>(null);
 

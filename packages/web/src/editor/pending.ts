@@ -1,4 +1,4 @@
-/** What the player is reaching for, as the design it would make: the top bar's cost meter previews it. */
+/** What the player is reaching for, as the design it would make: the cost meter above Run previews it. */
 import type { ComponentKind, Design, Level, NodeSpec } from '@five-nines/sim';
 import { addNode, createNodeSpec, nextNodeId, replaceNode } from '../canvas/draft.ts';
 import type { Draft } from '../canvas/types.ts';

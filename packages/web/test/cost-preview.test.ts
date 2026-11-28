@@ -3,8 +3,8 @@ import { designCostUsdPerMonth, getLevel, type NodeSpec } from '@five-nines/sim'
 import { describe, expect, it } from 'vitest';
 import { addNode, createNodeSpec, emptyDraft, replaceNode } from '../src/canvas/draft.ts';
 import { pendingDesign } from '../src/editor/pending.ts';
-import { meterText, previewText } from '../src/screens/CostMeter.tsx';
-import { budgetStanding, costPreview } from '../src/screens/cost.ts';
+import { meterText, previewText } from '../src/editor/CostMeter.tsx';
+import { budgetStanding, costPreview } from '../src/editor/cost.ts';
 
 const level = getLevel('10-flash-sale')!;
 const budget = level.requirements.budgetUsdPerMonth;
