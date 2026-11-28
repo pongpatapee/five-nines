@@ -22,17 +22,28 @@
  *   order uses, or of its room the backlog fills, whichever is more: the backlog is worked out over the whole run's
  *   traffic, drained at what the workers (and the provider's limit) allow.
  *
+ * - In a level with regions, DNS routing sends each area's share of the dynamic requests to the nearest region it
+ *   routes to. A level with a region outage takes the reading again with the busiest region dark and DNS routing
+ *   around it (once its health checks have noticed): the region's machines get nothing, or, without DNS, refuse
+ *   everything.
+ * - Media requests (`workload.media`) go to the CDN or the bucket, never the app tier. Each area's edge hit rate is the
+ *   best it reaches in the run, as for a cache; the bucket's reading is its GETs against the per-prefix limit. DNS and
+ *   the CDN have no capacity to fill: their loads are marked `unmetered`.
+ *
  * It deliberately says nothing about latency: utilization is the number to reason with, and p99 is the result.
  */
 import {
   APP_SERVER_SIZES,
+  BLOB_STORAGE,
   CACHE,
   CACHE_SIZES,
+  CDN,
   CLIENTS_ID,
   DATABASE_SIZES,
   LOAD_BALANCER,
   QUEUE_SIZES,
   REPLICATION,
+  type RegionId,
 } from './catalog.ts';
 import { cacheCapacityKeys, cacheHitRate, shardShares, ZipfKeys } from './data-model.ts';
 import { interpolate } from './math.ts';
@@ -48,6 +59,7 @@ import type {
   ReadReplicasSpec,
   ShardsSpec,
 } from './schema.ts';
+import { byDistance, dynamicShare, MEDIA_ENTRY_KINDS, mediaShare, regionOf, userAreas } from './world.ts';
 
 /**
  * What a node's load is counted in: requests, cache lookups, database read-equivalents, payment calls, or (for a
@@ -92,8 +104,18 @@ export interface NodeLoad {
     maxWaitSec: number;
     deadlineSec: number;
   };
-  /** Payment providers: the rate limit. */
+  /** App servers: requests per second arriving at all instances together. */
+  arrivalRps?: number;
+  /** Payment providers and buckets: the rate limit (GETs a second for a bucket). */
   rateLimitRps?: number;
+  /** DNS routing and CDNs: nothing to fill, so no gauge; `utilization` is 0. */
+  unmetered?: boolean;
+  /** CDNs: each area's edge hit rate (`hitRate` is all areas together). */
+  edgeHitRates?: Partial<Record<RegionId, number>>;
+  /** DNS routing: where each area's users go. */
+  routes?: readonly { area: RegionId; share: number; targetId: string }[];
+  /** Regional machines: the region they run in (levels with regions). */
+  region?: RegionId;
 }
 
 export interface PeakLoad {
@@ -113,6 +135,11 @@ export interface PeakLoad {
    * (unless it's replicated). Null in levels without a restart.
    */
   afterCacheRestart: Record<string, NodeLoad> | null;
+  /**
+   * The same, with the level's region outage darkening the busiest region and DNS routing around it. Null in levels
+   * without one.
+   */
+  afterRegionOutage: { region: RegionId; nodes: Record<string, NodeLoad> } | null;
 }
 
 /** Utilization below this is comfortable. */
@@ -144,14 +171,34 @@ export function peakLoad(level: Level, design: Design): PeakLoad {
   const crashes = level.events.some((event) => event.kind === 'instanceFailure');
   const hotKey = level.events.find((event) => event.kind === 'hotKey') ?? null;
   const restarts = level.events.some((event) => event.kind === 'cacheRestart');
+  const outage = level.events.some((event) => event.kind === 'regionOutage');
   const nodes = loadsAt(level, design, peak, null, null);
+  const darkRegion = outage ? busiestRegion(level, design, nodes) : null;
   return {
     peakRps: peak,
     nodes,
     afterCrash: crashes ? loadsAt(level, design, peak, busiestInstance(design, nodes), null) : null,
     duringHotKey: hotKey ? loadsAt(level, design, peak, null, hotKey) : null,
     afterCacheRestart: restarts ? loadsAt(level, design, peak, null, null, busiestCache(design, nodes)) : null,
+    afterRegionOutage: darkRegion ? { region: darkRegion, nodes: loadsAt(level, design, peak, null, null, null, darkRegion) } : null,
   };
+}
+
+/**
+ * The region the engine's outage would darken: the one whose app servers get the most requests, first offered on ties
+ * (the home region when nothing reaches an app server).
+ */
+export function busiestRegion(level: Level, design: Design, nodes: Record<string, NodeLoad>): RegionId | null {
+  const offered = level.workload.regions?.offered;
+  if (!offered) return null;
+  const load = new Map<RegionId, number>(offered.map((region) => [region, 0]));
+  for (const node of design.nodes) {
+    const reading = nodes[node.id];
+    const region = regionOf(node, level);
+    if (node.kind !== 'appServer' || !reading || region === null || !load.has(region)) continue;
+    load.set(region, load.get(region)! + (reading.arrivalRps ?? 0));
+  }
+  return offered.reduce((best, region) => (load.get(region)! > load.get(best)! ? region : best), offered[0]!);
 }
 
 /** The cache the engine's "busiest" restart would pick: the most lookups, first in design order on ties. */
@@ -193,6 +240,7 @@ function loadsAt(
   down: Instance | null,
   hotKey: HotKey | null,
   emptiedCacheId: string | null = null,
+  darkRegion: RegionId | null = null,
 ): Record<string, NodeLoad> {
   const byId = new Map(design.nodes.map((node) => [node.id, node]));
   const children = new Map<string, NodeSpec[]>();
@@ -206,11 +254,14 @@ function loadsAt(
   }
   const childOf = <K extends ComponentKind>(id: string, kind: K) =>
     (children.get(id) ?? []).find((node): node is Extract<NodeSpec, { kind: K }> => node.kind === kind);
-  const isDown = (nodeId: string, index: number) => down !== null && down.nodeId === nodeId && down.index === index;
-
   const result: Record<string, NodeLoad> = {};
-  const entryId = design.edges.find((edge) => edge.from === CLIENTS_ID && byId.has(edge.to))?.to;
-  const entry = entryId === undefined ? undefined : byId.get(entryId)!;
+  const dark = (node: NodeSpec) => darkRegion !== null && regionOf(node, level) === darkRegion;
+  const isDown = (nodeId: string, index: number) =>
+    (down !== null && down.nodeId === nodeId && down.index === index) || dark(byId.get(nodeId)!);
+  const clientTargets = design.edges.filter((edge) => edge.from === CLIENTS_ID && byId.has(edge.to)).map((edge) => byId.get(edge.to)!);
+  const entry = clientTargets.find((node) => !MEDIA_ENTRY_KINDS.includes(node.kind));
+  const mediaEntry = clientTargets.find((node) => MEDIA_ENTRY_KINDS.includes(node.kind));
+  const dynamicPeak = peak * dynamicShare(level);
 
   // 1. The request tier: requests per second arriving at each app server instance.
   const arrivals = new Map<string, number[]>();
@@ -220,11 +271,16 @@ function loadsAt(
     if (!arrivals.has(id)) arrivals.set(id, new Array<number>(node.instances).fill(0));
     return { node, perInstance: arrivals.get(id)! };
   };
-  if (entry?.kind === 'loadBalancer') {
-    const forwarded = Math.min(peak, LOAD_BALANCER.maxRps);
-    result[entry.id] = machineLoad('loadBalancer', peak, LOAD_BALANCER.maxRps, 1, 'requests');
+  const balance = (balancer: NodeSpec, rps: number) => {
+    const before = result[balancer.id]?.load ?? 0;
+    if (dark(balancer)) {
+      result[balancer.id] = { ...machineLoad('loadBalancer', before + rps, LOAD_BALANCER.maxRps, 0, 'requests'), utilization: Infinity };
+      return;
+    }
+    result[balancer.id] = machineLoad('loadBalancer', before + rps, LOAD_BALANCER.maxRps, 1, 'requests');
+    const forwarded = Math.min(rps, LOAD_BALANCER.maxRps);
     const rotation: Instance[] = [];
-    for (const child of children.get(entry.id) ?? []) {
+    for (const child of children.get(balancer.id) ?? []) {
       const target = app(child.id);
       if (!target) continue;
       for (let index = 0; index < target.node.instances; index++) {
@@ -232,16 +288,36 @@ function loadsAt(
       }
     }
     for (const { nodeId, index } of rotation) arrivals.get(nodeId)![index]! += forwarded / rotation.length;
-  } else if (entry?.kind === 'appServer') {
-    const target = app(entry.id)!;
+  };
+  const serveDirect = (node: NodeSpec, rps: number) => {
+    const target = app(node.id)!;
     // One address for the clients: a lone server takes it all. (Several instances need a load balancer; the design
     // checks say so, and an even split is the most useful number to show meanwhile.)
-    const up = target.perInstance.map((_, index) => !isDown(entry.id, index));
+    const up = target.perInstance.map((_, index) => !isDown(node.id, index));
     const upCount = up.filter(Boolean).length;
     target.perInstance.forEach((_, index) => {
-      if (up[index]) target.perInstance[index] = peak / upCount;
+      if (up[index]) target.perInstance[index]! += rps / upCount;
     });
-    if (upCount === 0) target.perInstance[0] = peak;
+    if (upCount === 0) target.perInstance[0]! += rps;
+  };
+  const send = (node: NodeSpec, rps: number) => {
+    if (node.kind === 'loadBalancer') balance(node, rps);
+    else if (node.kind === 'appServer') serveDirect(node, rps);
+  };
+  if (entry?.kind === 'dns') {
+    // Each area to the nearest region it routes to, past a dark one: its health checks have taken it out.
+    const targets = (children.get(entry.id) ?? []).filter((node) => node.kind === 'loadBalancer' || node.kind === 'appServer');
+    const lit = targets.filter((node) => !dark(node));
+    const routes: { area: RegionId; share: number; targetId: string }[] = [];
+    for (const area of userAreas(level)) {
+      const target = byDistance(area.near, lit.length > 0 ? lit : targets, (node) => regionOf(node, level)!)[0];
+      if (!target) continue;
+      routes.push({ area: area.near, share: area.share, targetId: target.id });
+      send(target, dynamicPeak * area.share);
+    }
+    result[entry.id] = { ...unmetered('dns', dynamicPeak), routes };
+  } else if (entry) {
+    send(entry, dynamicPeak);
   }
 
   const served = new Map<string, number>();
@@ -252,11 +328,21 @@ function loadsAt(
     const upLoads = perInstance.filter((_, index) => !isDown(id, index));
     const total = perInstance.reduce((sum, rps) => sum + rps, 0);
     if (upLoads.length === 0) {
-      result[id] = { ...machineLoad('appServer', total, capacity, 0, 'requests'), utilization: total > 0 ? Infinity : 0 };
+      result[id] = { ...machineLoad('appServer', total, capacity, 0, 'requests'), utilization: total > 0 ? Infinity : 0, arrivalRps: total };
     } else {
-      result[id] = machineLoad('appServer', Math.max(...upLoads), capacity, upLoads.length, 'requests');
+      result[id] = { ...machineLoad('appServer', Math.max(...upLoads), capacity, upLoads.length, 'requests'), arrivalRps: total };
     }
     served.set(id, upLoads.reduce((sum, rps) => sum + rps, 0));
+  }
+
+  // Media: the CDN's edges and the bucket.
+  const media = level.workload.media;
+  if (media && mediaEntry) mediaLoads(level, media, mediaEntry, peak * mediaShare(level), byId, children, result);
+  if (level.workload.regions) {
+    for (const node of design.nodes) {
+      const region = regionOf(node, level);
+      if (result[node.id] && region !== null) result[node.id]!.region = region;
+    }
   }
 
   // 2. Payments.
@@ -474,6 +560,49 @@ export function totalRequests(level: Level): number {
     total += ((rpsAt(from) + rpsAt(to)) / 2) * (to - from);
   }
   return total;
+}
+
+/**
+ * The media tier at the peak: each area's edge hit rate is the best it reaches in the run (every request of the run
+ * already made, objects expiring at the peak rate); the misses, or every request without a CDN, are GETs on the bucket.
+ */
+function mediaLoads(
+  level: Level,
+  media: NonNullable<Level['workload']['media']>,
+  entry: NodeSpec,
+  mediaPeak: number,
+  byId: ReadonlyMap<string, NodeSpec>,
+  children: ReadonlyMap<string, NodeSpec[]>,
+  result: Record<string, NodeLoad>,
+): void {
+  let gets = mediaPeak;
+  let bucket: NodeSpec | undefined = entry.kind === 'blobStorage' ? entry : undefined;
+  if (entry.kind === 'cdn') {
+    bucket = (children.get(entry.id) ?? []).find((node) => node.kind === 'blobStorage');
+    const keys = new ZipfKeys(media.objects.count, media.objects.zipf);
+    const capacityKeys = cacheCapacityKeys(CDN.edgeCacheGb, media.objects.sizeKb);
+    const runShare = totalRequests(level) / Math.max(1e-9, peakRps(level));
+    const edgeHitRates: Partial<Record<RegionId, number>> = {};
+    let hits = 0;
+    for (const area of userAreas(level)) {
+      const lookups = mediaPeak * area.share;
+      const hitRate =
+        lookups > 0 ? cacheHitRate({ keys, capacityKeys, readsSoFar: lookups * runShare, readRps: lookups, ttlSec: entry.ttlSec }) : 0;
+      edgeHitRates[area.near] = hitRate;
+      hits += area.share * hitRate;
+    }
+    gets = mediaPeak * (1 - hits);
+    result[entry.id] = { ...unmetered('cdn', mediaPeak), hitRate: hits, edgeHitRates };
+  }
+  if (bucket && byId.has(bucket.id)) {
+    const limit = BLOB_STORAGE.readsPerSecPerPrefix;
+    result[bucket.id] = { ...machineLoad('blobStorage', gets, limit, 1, 'requests'), rateLimitRps: limit };
+  }
+}
+
+/** A node with no capacity to fill (DNS routing, a CDN): it carries `rps`, and shows no gauge. */
+function unmetered(kind: ComponentKind, rps: number): NodeLoad {
+  return { kind, utilization: 0, machines: 1, load: rps, capacity: Infinity, unit: 'requests', unmetered: true };
 }
 
 function machineLoad(kind: ComponentKind, load: number, capacity: number, machines: number, unit: LoadUnit): NodeLoad {

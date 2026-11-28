@@ -57,6 +57,8 @@ export const COMPONENT_LABELS = {
   queue: 'Queue',
   paymentProvider: 'Payment provider',
   blobStorage: 'Blob storage',
+  cdn: 'CDN',
+  dns: 'DNS routing',
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -175,17 +177,18 @@ export const PAYMENT_PROVIDER = {
  * Blob storage (S3-like object storage): objects of any size kept by key, replicated across zones by the provider.
  * Nothing to size or count: it scales by key prefix and bills by use. Figures follow S3 Standard's published numbers.
  *
- * In the catalog, but no level offers it yet. A level that does will need, in the engine: a request-latency model
- * (first byte, plus transfer time for large objects), a per-prefix rate limit that refuses or slows requests over it
- * (the way the payment provider's limit does), and a usage-based cost taken from the level's workload (objects
- * stored, reads and writes a month) instead of a monthly machine price.
+ * In the engine (`media.ts`) a bucket serves a level's media objects (`workload.media`). A GET waits the time to its
+ * first byte: media latency is time to first byte, because the rest of a download runs at the user's bandwidth, the
+ * same whichever design serves it. A level's objects share one key prefix, and GETs beyond its limit in any second are
+ * refused ("503 Slow Down", `throttled`). Use is billed (`cost.ts`): GETs and the data stored, for a month at the
+ * run's average rate.
  */
 export const BLOB_STORAGE = {
-  /** GETs a second one key prefix serves before the store starts slowing requests down. */
+  /** GETs a second one key prefix serves; the store refuses the rest. */
   readsPerSecPerPrefix: 5_500,
-  /** PUTs a second one key prefix serves. */
+  /** PUTs a second one key prefix serves. No level writes objects yet. */
   writesPerSecPerPrefix: 3_500,
-  /** Time to the first byte of a small object, typical. */
+  /** Time to the first byte of an object, once the request reaches the store. */
   firstByteMs: 30,
   /** Stored data, per GB a month. */
   usdPerGbMonth: 0.023,
@@ -196,3 +199,67 @@ export const BLOB_STORAGE = {
   /** Billed by use, so nothing per month before any is used. */
   usdPerMonth: 0,
 } as const;
+
+// ---------------------------------------------------------------------------
+// Regions, the CDN and DNS routing
+// ---------------------------------------------------------------------------
+
+/** The AWS regions the game's world has, in the order levels list them. */
+export const REGION_IDS = ['us-east-1', 'eu-west-1', 'ap-southeast-1'] as const;
+export type RegionId = (typeof REGION_IDS)[number];
+
+/**
+ * Round trips between regions over the provider's network, in ms, loosely after public inter-region measurements
+ * (N. Virginia, Ireland, Singapore). Symmetric, and 0 from a region to itself.
+ */
+export const REGION_RTT_MS: Readonly<Record<RegionId, Readonly<Record<RegionId, number>>>> = {
+  'us-east-1': { 'us-east-1': 0, 'eu-west-1': 75, 'ap-southeast-1': 220 },
+  'eu-west-1': { 'us-east-1': 75, 'eu-west-1': 0, 'ap-southeast-1': 170 },
+  'ap-southeast-1': { 'us-east-1': 220, 'eu-west-1': 170, 'ap-southeast-1': 0 },
+};
+
+/**
+ * A user's round trip to the region nearest them: the last mile, across their own part of the world. A farther region
+ * adds the round trip between the two regions. Connections are kept alive, so a request costs one round trip.
+ */
+export const USER_RTT_MS = 20;
+
+/**
+ * A CDN (CloudFront-like): edge caches near the users of every area, in front of an origin bucket. Each area's edges
+ * keep the most popular objects that fit, for the TTL, warming up from empty; a miss is fetched from the origin, a trip
+ * as long as the user's own would have been. Nothing to size: it bills by use.
+ */
+export const CDN = {
+  /** A user's round trip to the nearest edge. */
+  edgeRttMs: 10,
+  /** An edge's time to answer from its cache, or to pass a miss on. */
+  edgeServeMs: 1,
+  /** How much of an area's edge cache your objects get. */
+  edgeCacheGb: 500,
+  /** Per million HTTPS requests. */
+  usdPerMillionRequests: 1,
+  /** Billed by use, so nothing per month before any is used. */
+  usdPerMonth: 0,
+} as const;
+
+/** How long an edge keeps a copy (the objects' Cache-Control max-age): a minute, an hour, a day, a week. */
+export const CDN_TTLS = [60, 3_600, 86_400, 604_800] as const;
+
+/**
+ * DNS routing (Route 53-like, latency-based): each area's users go to the nearest region that passes its health checks.
+ * A region is taken out after `failureThreshold` failed checks in a row, and put back after `recoveryThreshold` good
+ * ones. Resolvers cache the answer, so routing adds nothing to a request; clients are assumed to look the name up again
+ * promptly (a short DNS TTL), so a changed answer takes effect at once.
+ */
+export const DNS = {
+  healthCheckIntervalsSec: [10, 30] as const,
+  failureThreshold: 3,
+  recoveryThreshold: 3,
+  /** The hosted zone, a month. */
+  usdPerMonth: 1,
+  /** Each health-checked region, a month. Checks every 10 seconds cost this again. */
+  usdPerHealthCheck: 1,
+} as const;
+
+/** A 30-day month: use-billed parts are priced for one at the run's average rate. */
+export const SECONDS_PER_MONTH = 30 * 86_400;

@@ -12,24 +12,34 @@
  *
  * In levels with a data workload, requests that an app server finishes go on to the data tier (`data-tier.ts`); in
  * levels with payments, they charge a payment, directly or through a queue (`payments.ts`).
+ *
+ * In levels with regions, every request comes from users in one area (`workload.regions.users`) and pays the round
+ * trip to the region that serves it. DNS routing sends each area's dynamic requests to the nearest region in its
+ * rotation, and takes a dark region out after enough failed health checks; with "retry another region", a request a
+ * dark region refuses goes on to the next-nearest. A region outage darkens every app server and load balancer in the
+ * busiest region. Media requests go to the media tier (`media.ts`), never to the app tier.
  */
 import {
   APP_SERVER_SIZES,
   AVAILABILITY_TIERS,
   CLIENTS_ID,
   CONNECT_FAIL_MS,
+  DNS,
   HEALTH_CHECK,
   HOP_LATENCY_MS,
   LOAD_BALANCER,
   PROBES_PER_TICK,
   TICK_SEC,
+  type RegionId,
 } from './catalog.ts';
 import { DataTier, type DataTierSummary } from './data-tier.ts';
+import { MediaTier, type MediaSummary } from './media.ts';
 import { PaymentTier, type PaymentSummary } from './payments.ts';
 import { buildGraph, edgeKey, type Graph } from './graph.ts';
 import { createRng, interpolate, pick, sampleExponential, WeightedSamples, type Rng } from './math.ts';
 import { DOWN_TICK, newStation, probeWait, stepStation, type StationState, type StationTick } from './queue.ts';
-import type { AppServerSpec, Design, Level, LoadBalancerSpec, ScenarioEvent } from './schema.ts';
+import type { AppServerSpec, Design, DnsSpec, Level, LoadBalancerSpec, NodeSpec, ScenarioEvent } from './schema.ts';
+import { byDistance, dynamicShare, mediaShare, regionOf, userAreas, userRttMs, type UserArea } from './world.ts';
 
 export type FailureReason =
   /** A load balancer received more requests than it can handle. */
@@ -51,7 +61,11 @@ export type FailureReason =
   /** A queue was full and refused the message. */
   | 'queue_full'
   /** A queued message waited past the level's processing deadline. */
-  | 'deadline_missed';
+  | 'deadline_missed'
+  /** The request reached a region that had gone dark (a region outage), and nothing retried it elsewhere. */
+  | 'region_down'
+  /** Blob storage refused a GET over its per-prefix limit. */
+  | 'throttled';
 
 export interface FailureCause {
   nodeId: string;
@@ -78,9 +92,14 @@ export interface SimEvent {
     | 'hotKeyStarted'
     | 'hotKeyEnded'
     /** A queue filled up and started refusing messages. */
-    | 'queueFull';
-  /** The node concerned. Empty for events that concern the whole data set (hot keys). */
+    | 'queueFull'
+    /** A region went dark (a scripted event), or came back. */
+    | 'regionDown'
+    | 'regionRestored';
+  /** The node concerned. Empty for events that concern the whole data set (hot keys) or a whole region. */
   nodeId: string;
+  /** The region concerned, for region events and for DNS rotation changes. */
+  region?: RegionId;
   /** The instance concerned, for crashes and rotation changes. */
   instance?: number;
   /** The load balancer that changed its rotation, for rotation events. */
@@ -130,9 +149,15 @@ export interface NodeFrame {
   /** Queues: messages per second the workers charged, and the most they could if the provider allowed. */
   drainRps?: number;
   workerRps?: number;
-  /** Payment providers: calls per second accepted, and the limit. */
+  /** Payment providers and buckets: calls (GETs) per second accepted, and the limit. */
   acceptedRps?: number;
   rateLimitRps?: number;
+  /** CDNs: each area's edge hit rate this second (`hitRate` is all areas together). */
+  edgeHitRates?: Partial<Record<RegionId, number>>;
+  /** Load balancers and app servers in a dark region (a region outage). */
+  dark?: boolean;
+  /** DNS routing: the targets in its rotation now. */
+  inDnsRotation?: number;
 }
 
 /** Traffic along one connection. */
@@ -159,7 +184,12 @@ export interface SimulationResult {
   failedRequests: number;
   availability: number;
   /** Latency of successful requests. Null if none succeeded. */
-  latency: { p50Ms: number | null; p99Ms: number | null };
+  latency: {
+    p50Ms: number | null;
+    p99Ms: number | null;
+    /** In a level with regions: p99 of each area's users' successful requests. */
+    p99MsByArea: Partial<Record<RegionId, number | null>>;
+  };
   /**
    * The root cause first: the cause that failed the most requests up to the end of the second in which the error
    * budget ran out (over the whole run if it never did). It's the cause that spent the budget, whatever order the
@@ -177,6 +207,8 @@ export interface SimulationResult {
   dataTier: DataTierSummary;
   /** Run-wide numbers for queues. Empty in levels without payments. */
   payments: PaymentSummary;
+  /** Run-wide numbers for CDNs. Empty in levels without media. */
+  media: MediaSummary;
 }
 
 /** Runs a validated design against a level. Deterministic: the same inputs always give the same result. */
@@ -202,6 +234,25 @@ interface BalancerTick {
   arrivalRps: number;
   rotation: readonly Target[];
   dropFraction: number;
+  /** The balancer's region is dark: it refuses everything. */
+  dark: boolean;
+}
+
+/** One region's entry behind DNS routing, and what its health checks have seen. */
+interface DnsTarget {
+  nodeId: string;
+  region: RegionId;
+  inRotation: boolean;
+  failStreak: number;
+  okStreak: number;
+}
+
+/** Where DNS sends an area's users this tick: the target, and the dark one it retried past, if any. */
+interface DnsChoice {
+  target: DnsTarget;
+  retriedFrom: DnsTarget | null;
+  /** The target refuses the request: its region is dark, and nothing retried it elsewhere (or the retry was dark too). */
+  refused: boolean;
 }
 
 interface CauseTally {
@@ -232,8 +283,20 @@ class Simulation {
   private readonly balancerTicks = new Map<string, BalancerTick>();
   private readonly data: DataTier | null;
   private readonly payments: PaymentTier | null;
+  private readonly media: MediaTier | null;
   /** This tick's traffic on each edge, keyed by `edgeKey`. */
   private readonly edgeFlows = new Map<string, EdgeFrame>();
+
+  /** The level's users by area; empty without regions. */
+  private readonly areas: readonly UserArea[];
+  private readonly regions = new Map<string, RegionId | null>();
+  private readonly darkRegions = new Set<RegionId>();
+  /** Region outages with an end, waiting for it. */
+  private readonly pendingRestores: { atSec: number; region: RegionId }[] = [];
+  private readonly dnsTargets = new Map<string, DnsTarget[]>();
+  private readonly dnsChoices = new Map<string, Map<RegionId, DnsChoice>>();
+  private readonly areaSamples = new Map<RegionId, WeightedSamples>();
+  private readonly mediaShare: number;
 
   /** The second of the run the current tick is in. */
   private second = 0;
@@ -295,6 +358,29 @@ class Simulation {
           log: (event) => this.log.push(event),
         })
       : null;
+    const media = level.workload.media;
+    this.mediaShare = mediaShare(level);
+    this.media =
+      media && this.graph.mediaEntryId !== null
+        ? new MediaTier(level, media, this.graph, { fail: (nodeId, reason, requests, atSec) => this.fail(nodeId, reason, requests, atSec) })
+        : null;
+
+    this.areas = userAreas(level);
+    for (const area of this.areas) this.areaSamples.set(area.near, new WeightedSamples());
+    for (const node of this.graph.nodes.values()) this.regions.set(node.id, regionOf(node, level));
+    for (const node of this.graph.nodes.values()) {
+      if (node.kind !== 'dns') continue;
+      this.dnsTargets.set(
+        node.id,
+        this.graph.children.get(node.id)!.map((nodeId) => ({
+          nodeId,
+          region: this.regions.get(nodeId)!,
+          inRotation: true,
+          failStreak: 0,
+          okStreak: 0,
+        })),
+      );
+    }
     for (const edge of design.edges) this.edgeFlows.set(edgeKey(edge), { rps: 0, writeRps: 0 });
   }
 
@@ -337,13 +423,18 @@ class Simulation {
       totalRequests: this.totalRequests,
       failedRequests: this.failedRequests,
       availability,
-      latency: { p50Ms: this.samples.quantile(0.5), p99Ms: this.samples.quantile(0.99) },
+      latency: {
+        p50Ms: this.samples.quantile(0.5),
+        p99Ms: this.samples.quantile(0.99),
+        p99MsByArea: Object.fromEntries([...this.areaSamples].map(([area, samples]) => [area, samples.quantile(0.99)])),
+      },
       causes,
       errorBudgetExhaustedAtSec,
       events: this.log,
       timeline: this.timeline,
       dataTier: this.data?.summary() ?? { cacheHitRate: {}, peakReplicationLagSec: {} },
       payments: this.payments?.summary() ?? { peakQueueDepth: {}, peakQueueWaitSec: {} },
+      media: this.media?.summary() ?? { cdnHitRate: {}, edgeHitRate: {} },
     };
   }
 
@@ -357,18 +448,41 @@ class Simulation {
     this.totalRequests += requests;
     this.secondOffered += requests;
 
-    this.flow(offeredRps, atSec);
+    const mediaRps = offeredRps * this.mediaShare;
+    this.flow(offeredRps - mediaRps, atSec);
+    if (this.media) {
+      this.media.step(mediaRps, atSec);
+      this.edgeFlows.get(edgeKey({ from: CLIENTS_ID, to: this.media.entryId }))!.rps = mediaRps;
+      for (const [key, flow] of this.media.edgeFlowsNow()) {
+        const edge = this.edgeFlows.get(key);
+        if (edge) Object.assign(edge, flow);
+      }
+    }
 
     if (requests > 0) {
       const weight = requests / PROBES_PER_TICK;
       for (let i = 0; i < PROBES_PER_TICK; i++) {
-        const latencyMs = this.probe();
+        // Levels without regions or media draw nothing extra, so their runs are exactly as before.
+        const area = this.areas.length > 0 ? this.pickArea() : null;
+        const isMedia = this.media !== null && (this.mediaShare >= 1 || this.rng() < this.mediaShare);
+        const latencyMs = isMedia ? this.media!.probe(area!, this.rng) : this.probe(area);
         if (latencyMs !== null) {
           this.samples.add(latencyMs, weight);
           this.secondSamples.add(latencyMs, weight);
+          if (area !== null) this.areaSamples.get(area)!.add(latencyMs, weight);
         }
       }
     }
+  }
+
+  /** A sampled request's area, by the users' shares. */
+  private pickArea(): RegionId {
+    let u = this.rng();
+    for (const area of this.areas) {
+      u -= area.share;
+      if (u < 0) return area.near;
+    }
+    return this.areas[this.areas.length - 1]!.near;
   }
 
   // --- Scenario events and health checks ------------------------------------
@@ -386,13 +500,54 @@ class Simulation {
         case 'hotKey':
           this.data?.startHotKey(event, atSec);
           break;
+        case 'regionOutage':
+          this.darkenBusiestRegion(event, atSec);
+          break;
       }
     }
+    for (let i = this.pendingRestores.length - 1; i >= 0; i--) {
+      const restore = this.pendingRestores[i]!;
+      if (Math.round(restore.atSec / TICK_SEC) > tick) continue;
+      this.pendingRestores.splice(i, 1);
+      this.darkRegions.delete(restore.region);
+      this.log.push({ atSec, kind: 'regionRestored', nodeId: '', region: restore.region, message: `${restore.region} came back.` });
+    }
+  }
+
+  /**
+   * The region whose app servers got the most requests last tick goes dark (first offered on ties; the home region when
+   * no app server runs anywhere). Requests queued there die with it.
+   */
+  private darkenBusiestRegion(event: Extract<ScenarioEvent, { kind: 'regionOutage' }>, atSec: number): void {
+    const offered = this.level.workload.regions?.offered ?? [];
+    const load = new Map<RegionId, number>(offered.map((region) => [region, 0]));
+    for (const [nodeId, states] of this.instances) {
+      const region = this.regions.get(nodeId);
+      if (region == null || this.darkRegions.has(region)) continue;
+      load.set(region, (load.get(region) ?? 0) + sum(states.map((state) => (state.up ? state.arrivalRps : 0))));
+    }
+    let busiest: RegionId | null = null;
+    for (const region of offered) {
+      if (this.darkRegions.has(region)) continue;
+      if (busiest === null || load.get(region)! > load.get(busiest)!) busiest = region;
+    }
+    if (busiest === null) return;
+    this.darkRegions.add(busiest);
+    for (const [nodeId, states] of this.instances) {
+      if (this.regions.get(nodeId) !== busiest) continue;
+      for (const state of states) {
+        this.fail(nodeId, 'region_down', state.backlog, atSec);
+        state.backlog = 0;
+      }
+    }
+    if (event.untilSec !== undefined) this.pendingRestores.push({ atSec: event.untilSec, region: busiest });
+    this.log.push({ atSec, kind: 'regionDown', nodeId: '', region: busiest, message: `${busiest} went dark: every server in it stopped answering.` });
   }
 
   private crashBusiestInstance(atSec: number): void {
     let busiest: { nodeId: string; index: number; state: InstanceState } | null = null;
     for (const [nodeId, states] of this.instances) {
+      if (this.isDark(nodeId)) continue;
       for (const [index, state] of states.entries()) {
         if (state.up && (busiest === null || state.arrivalRps > busiest.state.arrivalRps)) {
           busiest = { nodeId, index, state };
@@ -416,7 +571,10 @@ class Simulation {
 
   private runHealthChecks(tick: number, atSec: number): void {
     if (tick === 0) return;
+    this.runDnsHealthChecks(tick, atSec);
     for (const [balancerId, targets] of this.targets) {
+      // A dark balancer checks nothing; it picks up where it left off when its region comes back.
+      if (this.isDark(balancerId)) continue;
       const spec = this.graph.nodes.get(balancerId) as LoadBalancerSpec;
       if (tick % Math.round(spec.healthCheckIntervalSec / TICK_SEC) !== 0) continue;
       for (const target of targets) {
@@ -446,24 +604,75 @@ class Simulation {
     }
   }
 
+  /**
+   * DNS health checks: a region's entry passes while its region is lit and it has an instance that is up (behind a load
+   * balancer, any of its instances). `DNS.failureThreshold` failures in a row take it out of rotation.
+   */
+  private runDnsHealthChecks(tick: number, atSec: number): void {
+    for (const [dnsId, targets] of this.dnsTargets) {
+      const spec = this.graph.nodes.get(dnsId) as DnsSpec;
+      if (tick % Math.round(spec.healthCheckIntervalSec / TICK_SEC) !== 0) continue;
+      for (const target of targets) {
+        if (this.entryHealthy(target.nodeId)) {
+          target.failStreak = 0;
+          target.okStreak++;
+          if (!target.inRotation && target.okStreak >= DNS.recoveryThreshold) {
+            target.inRotation = true;
+            this.log.push({ atSec, kind: 'restoredToRotation', nodeId: target.nodeId, balancerId: dnsId, region: target.region, message: `${dnsId} sent users back to ${target.region}.` });
+          }
+        } else {
+          target.okStreak = 0;
+          target.failStreak++;
+          if (target.inRotation && target.failStreak >= DNS.failureThreshold) {
+            target.inRotation = false;
+            this.log.push({
+              atSec,
+              kind: 'removedFromRotation',
+              nodeId: target.nodeId,
+              balancerId: dnsId,
+              region: target.region,
+              message: `${dnsId} took ${target.region} out of rotation after ${target.failStreak} failed health checks.`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  /** Whether a region's entry answers a health check: its region is lit, and something behind it is up. */
+  private entryHealthy(nodeId: string): boolean {
+    if (this.isDark(nodeId)) return false;
+    const node = this.graph.nodes.get(nodeId)!;
+    const apps = node.kind === 'loadBalancer' ? this.graph.children.get(nodeId)! : [nodeId];
+    return apps.some((id) => this.instances.get(id)?.some((state) => state.up) ?? false);
+  }
+
+  private isDark(nodeId: string): boolean {
+    const region = this.regions.get(nodeId);
+    return region != null && this.darkRegions.has(region);
+  }
+
   private logRotation(kind: SimEvent['kind'], target: Target, balancerId: string, atSec: number, message: string) {
     this.log.push({ atSec, kind, nodeId: target.nodeId, instance: target.index, balancerId, message });
   }
 
   // --- Flow ------------------------------------------------------------------
 
+  /** Pushes this tick's dynamic requests through the request tier, and on to the data tier or payments. */
   private flow(offeredRps: number, atSec: number): void {
     for (const edge of this.edgeFlows.values()) {
       edge.rps = 0;
       edge.writeRps = 0;
     }
-    this.edgeFlows.get(edgeKey({ from: CLIENTS_ID, to: this.graph.entryId }))!.rps = offeredRps;
+    const entryId = this.graph.entryId;
+    if (entryId === null) return;
+    this.edgeFlows.get(edgeKey({ from: CLIENTS_ID, to: entryId }))!.rps = offeredRps;
 
     const arrivals = new Map<string, number[]>();
     for (const node of this.graph.nodes.values()) {
       arrivals.set(node.id, new Array(node.kind === 'appServer' ? node.instances : 1).fill(0));
     }
-    arrivals.get(this.graph.entryId)![0] = offeredRps;
+    arrivals.get(entryId)![0] = offeredRps;
 
     // The request tier in topological order. Data-tier nodes are stepped together afterwards, because a cache's
     // misses reach the database without an edge between them.
@@ -472,6 +681,9 @@ class Simulation {
       const node = this.graph.nodes.get(id)!;
       const incoming = arrivals.get(id)!;
       switch (node.kind) {
+        case 'dns':
+          this.route(node, sum(incoming), arrivals, atSec);
+          break;
         case 'loadBalancer':
           this.balance(node, sum(incoming), arrivals, atSec);
           break;
@@ -493,14 +705,54 @@ class Simulation {
     }
   }
 
+  /**
+   * DNS routing: each area's share of the requests goes to the nearest region in rotation. A dark region refuses
+   * them; with retries on, they go on to the next-nearest in rotation, otherwise they fail.
+   */
+  private route(spec: DnsSpec, rps: number, arrivals: Map<string, number[]>, atSec: number): void {
+    const choices = new Map<RegionId, DnsChoice>();
+    for (const area of this.areas) {
+      const choice = this.dnsChoice(spec, area.near);
+      choices.set(area.near, choice);
+      const share = rps * area.share;
+      const { target } = choice;
+      if (choice.retriedFrom) this.edgeFlows.get(edgeKey({ from: spec.id, to: choice.retriedFrom.nodeId }))!.rps += share;
+      this.edgeFlows.get(edgeKey({ from: spec.id, to: target.nodeId }))!.rps += share;
+      if (choice.refused) {
+        this.fail(target.nodeId, 'region_down', share * TICK_SEC, atSec);
+      } else {
+        // A target with several instances has a load balancer in front (validation), so it is one slot here.
+        arrivals.get(target.nodeId)![0]! += share;
+      }
+    }
+    this.dnsChoices.set(spec.id, choices);
+  }
+
+  /** Where DNS sends an area's users now. Route 53 answers with every target when none passes its checks. */
+  private dnsChoice(spec: DnsSpec, area: RegionId): DnsChoice {
+    const targets = this.dnsTargets.get(spec.id)!;
+    const inRotation = targets.filter((target) => target.inRotation);
+    const ordered = byDistance(area, inRotation.length > 0 ? inRotation : targets, (target) => target.region);
+    const first = ordered[0]!;
+    if (!this.darkRegions.has(first.region)) return { target: first, retriedFrom: null, refused: false };
+    const next = ordered[1];
+    if (!spec.retryOtherRegion || next === undefined) return { target: first, retriedFrom: null, refused: true };
+    return { target: next, retriedFrom: first, refused: this.darkRegions.has(next.region) };
+  }
+
   /** Round-robin across instances in rotation, optionally retrying once when an instance refuses the connection. */
   private balance(spec: LoadBalancerSpec, rps: number, arrivals: Map<string, number[]>, atSec: number): void {
+    if (this.isDark(spec.id)) {
+      this.balancerTicks.set(spec.id, { arrivalRps: rps, rotation: [], dropFraction: 1, dark: true });
+      this.fail(spec.id, 'region_down', rps * TICK_SEC, atSec);
+      return;
+    }
     const dropped = Math.max(0, rps - LOAD_BALANCER.maxRps);
     this.fail(spec.id, 'overloaded', dropped * TICK_SEC, atSec);
     const forwarded = rps - dropped;
 
     const rotation = this.targets.get(spec.id)!.filter((target) => target.inRotation);
-    this.balancerTicks.set(spec.id, { arrivalRps: rps, rotation, dropFraction: rps > 0 ? dropped / rps : 0 });
+    this.balancerTicks.set(spec.id, { arrivalRps: rps, rotation, dropFraction: rps > 0 ? dropped / rps : 0, dark: false });
     if (rotation.length === 0) {
       this.fail(spec.id, 'no_healthy_backend', forwarded * TICK_SEC, atSec);
       return;
@@ -530,8 +782,15 @@ class Simulation {
   private serve(spec: AppServerSpec, incoming: readonly number[], atSec: number): number {
     const servers = APP_SERVER_SIZES[spec.size].vcpu;
     let finished = 0;
+    const dark = this.isDark(spec.id);
     const ticks = this.instances.get(spec.id)!.map((state, index) => {
       const arrivalRps = incoming[index]!;
+      if (dark) {
+        state.arrivalRps = arrivalRps;
+        state.utilization = 0;
+        this.fail(spec.id, 'region_down', arrivalRps * TICK_SEC, atSec);
+        return DOWN_TICK;
+      }
       if (!state.up) {
         state.arrivalRps = arrivalRps;
         state.utilization = arrivalRps / (servers / this.serviceMeanSec);
@@ -549,11 +808,24 @@ class Simulation {
 
   // --- Probes ----------------------------------------------------------------
 
-  /** Walks one sampled request through the design. Returns its latency, or null if it failed. */
-  private probe(): number | null {
+  /**
+   * Walks one sampled dynamic request through the design, from users near `area` (null in a level without regions).
+   * Returns its latency, or null if it failed.
+   */
+  private probe(area: RegionId | null): number | null {
     let latencyMs = HOP_LATENCY_MS;
-    let nodeId = this.graph.entryId;
+    let nodeId = this.graph.entryId!;
     let index = 0;
+    const entry = this.graph.nodes.get(nodeId)!;
+    if (area !== null && entry.kind === 'dns') {
+      const choice = this.dnsChoices.get(nodeId)!.get(area)!;
+      if (choice.retriedFrom) latencyMs += userRttMs(area, choice.retriedFrom.region) + CONNECT_FAIL_MS;
+      if (choice.refused) return null;
+      latencyMs += userRttMs(area, choice.target.region);
+      nodeId = choice.target.nodeId;
+    } else if (area !== null) {
+      latencyMs += userRttMs(area, this.regions.get(nodeId)!);
+    }
     for (;;) {
       const node = this.graph.nodes.get(nodeId)!;
       switch (node.kind) {
@@ -597,7 +869,7 @@ class Simulation {
   // --- Bookkeeping -----------------------------------------------------------
 
   private isUp(target: { nodeId: string; index: number }): boolean {
-    return this.instances.get(target.nodeId)![target.index]!.up;
+    return this.instances.get(target.nodeId)![target.index]!.up && !this.isDark(target.nodeId);
   }
 
   private fail(nodeId: string, reason: FailureReason, requests: number, atSec: number): void {
@@ -633,28 +905,42 @@ class Simulation {
       switch (node.kind) {
         case 'appServer': {
           const states = this.instances.get(node.id)!;
+          const dark = this.isDark(node.id);
           nodes[node.id] = {
             arrivalRps: sum(states.map((state) => state.arrivalRps)),
             failedRps: this.secondFailedByNode.get(node.id) ?? 0,
             instances: states.map((state) => ({
-              up: state.up,
+              up: state.up && !dark,
               utilization: state.utilization,
               queued: state.backlog,
             })),
+            ...(dark ? { dark } : {}),
           };
           break;
         }
         case 'loadBalancer': {
+          const dark = this.isDark(node.id);
           nodes[node.id] = {
             arrivalRps: this.balancerTicks.get(node.id)?.arrivalRps ?? 0,
             failedRps: this.secondFailedByNode.get(node.id) ?? 0,
             instances: [],
-            inRotation: this.targets.get(node.id)!.filter((target) => target.inRotation).length,
+            inRotation: dark ? 0 : this.targets.get(node.id)!.filter((target) => target.inRotation).length,
+            ...(dark ? { dark } : {}),
+          };
+          break;
+        }
+        case 'dns': {
+          const targets = this.dnsTargets.get(node.id)!;
+          nodes[node.id] = {
+            arrivalRps: this.edgeFlows.get(edgeKey({ from: CLIENTS_ID, to: node.id }))?.rps ?? 0,
+            failedRps: this.secondFailedByNode.get(node.id) ?? 0,
+            instances: [],
+            inDnsRotation: targets.filter((target) => target.inRotation).length,
           };
           break;
         }
         default: {
-          const frame = this.data?.frame(node.id) ?? this.payments?.frame(node.id);
+          const frame = this.data?.frame(node.id) ?? this.payments?.frame(node.id) ?? this.media?.frame(node.id);
           if (frame) nodes[node.id] = { ...frame, failedRps: this.secondFailedByNode.get(node.id) ?? 0 };
           break;
         }
