@@ -143,16 +143,40 @@ Levels are listed here by id. Ids are permanent (saves key on them) and numbered
     - Estimate: 300,000 sale orders must all be charged within 150 s of the sale starting: 2,000 a second.
     - The traps: charging synchronously (300 ms per request, and three charges in four refused during the sale); 10 workers (1,000 a second, so orders miss the deadline from about t=190s); a 100,000-message queue (full twelve seconds into the sale); 30 workers (the provider caps them at 2,500, and the unused five break the budget).
     - Intended solution: a large queue and 22 workers ($1,945). Deviations: the deadline is 2 minutes, not 5 (a 30-second spike never threatens a 5-minute one), and the provider is a component the player places, so the synchronous call is something they draw.
-11. **Double Charge** (at-least-once delivery and idempotency, post-MVP)
-    - Scenario: the Flash Sale design, but a payment worker crashes mid-batch and its messages are redelivered. Charging a customer twice counts as a failure.
-    - Intended solution: idempotent payment processing with an idempotency key. This pays off level 3's note that retrying requests that may already have been processed is a harder problem.
-12. **Around the World** (CDNs)
-    - Scenario: global users, 70% static assets, p99 < 100ms.
-    - Intended solution: a CDN in front of the servers. The origin can't meet the latency from far away.
-13. **Everything Links Worldwide** (multi-region, post-MVP; was the URL-shortener capstone, before Everything Links took chapter 1)
-    - Scenario: first a whole region fails, then the link between two regions breaks while both stay up (a network partition).
-    - Intended solution: 99.9% is achievable in one region, but the five-nines grade requires active-active across regions.
-    - The consistency choice during the partition: keep accepting writes in both regions and accept conflicts, or reject writes on one side and lose availability. Short links tolerate the first. A follow-up level with a payments ledger requires the second. This is the CAP theorem made concrete.
+### Chapter 4: Worldwide (plan)
+
+Everything Tube, a video site, goes worldwide. Chapters 1 to 3 scaled one region; every lesson here is about **distance**, which no machine fixes: a round trip from Singapore to Virginia takes about 220 ms however many servers wait at the end of it. Each concept level teaches one idea, each has a constraint that more or bigger machines can't meet, and the capstone puts them together. The levels follow the order a real video site meets them: first the media, then the pages, then losing a region.
+
+12. **Around the World** (CDNs and edge caching; Everything Tube · the trailer)
+    - Why: the first thing a global product hits is that its files are far from most of its users. Media is static, so it can be copied near them. The lesson is the CDN, and the idea that decides whether it works: the hit rate, from how popular the objects are and how long each edge keeps them.
+    - Media only: users in North America, Europe and Asia fetch the trailer's video segments and thumbnails from an S3 bucket in us-east-1. p99 is on time to first byte.
+    - Machines can't fix it: S3 straight from Singapore is a 240 ms round trip, over the limit. A CDN edge answers in about 10 ms, but only on a hit: a miss still travels to the origin, so the far users' edges must hit nearly every time.
+    - S3 gets its first job here, as the CDN's origin: first byte, its per-prefix rate limit, and billing by use.
+13. **Closer to Home** (multi-region and latency-based routing; Everything Tube · the home feed)
+    - Why: a CDN can't cache what's different for every user. Dynamic requests have to be served by servers, and the only way to make them fast far away is to run servers there.
+    - CPU-only requests (the Getting Online model), from three areas with different shares. p99 on the full request.
+    - Machines can't fix it: any number of servers in us-east-1 leaves Asia 240 ms away. The fix is app servers in each region behind Route 53's latency-based routing, each region sized for its own area's share (the napkin: vCPUs in the busiest region).
+14. **Lights Out** (regional failover; Everything Tube · launch week)
+    - Why: once you're in two regions, a whole region becoming unreachable is a failure you can survive. Page 3's lesson one level up: a spare region, and retries to cover the gap until health checks notice.
+    - CPU-only, two areas. At some point the busiest region goes dark.
+    - Machines can't fix it: a region with any number of servers goes dark all at once. Traps: one region; two regions sized for their own share (the survivor overloads); two spare-sized regions without retries (DNS health checks take 30 seconds to notice, and the dead region's share fails meanwhile).
+15. **Everything Tube** (capstone, launch day)
+    - Media through a CDN from an S3 origin, plus the watch page served from several regions behind latency-based routing, and a region outage. Combines the three concepts, with a budget that leaves no room for doing it the expensive way.
+
+**What the engine gains, and only what these levels use:**
+
+- **Regions.** The catalog gets a small world: three AWS regions (us-east-1, eu-west-1, ap-southeast-1) and the round trips between them. A level says where its users are (a share near each region) and which regions it offers. App servers, load balancers and buckets sit in a region; a request pays the round trip from its user's area to wherever it is served.
+- **Route 53 (`dns`).** Latency-based routing: each area's requests go to the nearest healthy region. Health checks (every 10 or 30 seconds, 3 failures in a row) take a dark region out; "retry another region" sends a refused request on to the next-nearest one.
+- **A region outage event** (`regionOutage`): the busiest region's servers and load balancers go dark. S3 rides it out (it is designed across zones; a level that takes storage down with its region would need a second bucket and origin failover).
+- **Media** (`workload.media`): a share of requests that fetch static objects (count, size, popularity), instead of the app tier's CPU work. A level is media, dynamic, or both. This is the static/dynamic split the workload model always planned, not general request classes: those wait for Reviews and Tickets.
+- **CloudFront (`cdn`).** An edge cache in every area, each holding the most popular objects that fit and keeping them for the TTL; its hit rate comes from the same cache model as ElastiCache, per area. Misses go to the origin bucket.
+- **S3 (`blobStorage`), modeled.** Time to first byte, a per-prefix GET limit that refuses the excess (`throttled`), and billing by use.
+- **Usage billing.** CloudFront and S3 are billed for a 30-day month at the run's average rate, at list prices. Data transfer out isn't billed: every design sends the same bytes to the same users, so it never decides anything here.
+
+**Left for later**, each with its reason:
+
+- **Double Charge** (at-least-once delivery and idempotency) is a Hypergrowth postmortem, not a Worldwide lesson; it needs worker crashes and redelivery in the queue model.
+- **Everything Links Worldwide** (a network partition, and the CAP choice for writes) needs data replicated across regions. Chapter 4's regional levels have no data tier on purpose: a database in one region behind servers in three would teach the cross-region round trip on every query, a second concept per level.
 
 Later levels: retry storms (retries multiply load during an outage), a rate limiter, a news feed (fan-out on write vs. fan-out on read), and chat (long-lived connections).
 
