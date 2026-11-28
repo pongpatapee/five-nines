@@ -2,7 +2,7 @@
  * Esc for stacked overlays: only the topmost open overlay hears it. The napkin card, the field guide opened from it,
  * the hints and the solution can be open together, and one press should close one of them, the one on top.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 const stack: { current: () => void }[] = [];
 
@@ -86,4 +86,37 @@ export function useFocusTrap(container: { readonly current: HTMLElement | null }
       document.removeEventListener('focusin', onFocusIn);
     };
   }, [container]);
+}
+
+/** The handlers an overlay's backdrop spreads onto itself: `<div className="…-overlay" {...backdrop}>`. */
+export interface BackdropHandlers {
+  onPointerDown(event: { target: unknown; currentTarget: unknown }): void;
+  onClick(event: { target: unknown; currentTarget: unknown }): void;
+}
+
+/**
+ * A click on an overlay's backdrop closes it, like Esc. Only a click that both starts and ends on the backdrop itself
+ * counts: one that starts inside the card (selecting text in an input, say) and is released outside it doesn't, though
+ * the browser reports that click on the backdrop. Plain, so it can be tested without a DOM; `useBackdropClose` wraps
+ * it for components.
+ */
+export function backdropClose(onClose: () => void): BackdropHandlers {
+  let pressedOnBackdrop = false;
+  return {
+    onPointerDown: (event) => {
+      pressedOnBackdrop = event.target === event.currentTarget;
+    },
+    onClick: (event) => {
+      const close = pressedOnBackdrop && event.target === event.currentTarget;
+      pressedOnBackdrop = false;
+      if (close) onClose();
+    },
+  };
+}
+
+/** `backdropClose` for a component: spread the result onto the overlay element. */
+export function useBackdropClose(onClose: () => void): BackdropHandlers {
+  const handler = useRef(onClose);
+  handler.current = onClose;
+  return useMemo(() => backdropClose(() => handler.current()), []);
 }
