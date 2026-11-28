@@ -1,6 +1,20 @@
 /** Small form controls for the inspector, styled in `editor.css`. */
-import { useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { clampWhole } from './config.ts';
+
+/**
+ * Lets a control show what a choice would do before it's made: hovering an option calls this with a function that
+ * makes the choice, which the provider (`NodeFields`) runs as a preview instead of a change; leaving calls it with null.
+ * The top bar's cost meter shows the result. No provider, no preview.
+ */
+export const ChoicePreview = createContext<((choose: (() => void) | null) => void) | null>(null);
+
+/** Pointer handlers that preview `choose` while hovered. */
+function usePreviewOnHover(choose: () => void) {
+  const preview = useContext(ChoicePreview);
+  if (!preview) return {};
+  return { onMouseEnter: () => preview(choose), onMouseLeave: () => preview(null) };
+}
 
 export interface SegmentedOption<T> {
   value: T;
@@ -21,19 +35,19 @@ export function SegmentedControl<T extends string | number>({ label, options, va
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
       {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={option.value === value}
-          className="segmented__option"
-          onClick={() => onChange(option.value)}
-        >
-          <span className="segmented__label">{option.label}</span>
-          {option.detail !== undefined && <span className="segmented__detail">{option.detail}</span>}
-        </button>
+        <SegmentedOptionButton key={option.value} option={option} checked={option.value === value} onChoose={() => onChange(option.value)} />
       ))}
     </div>
+  );
+}
+
+function SegmentedOptionButton<T>({ option, checked, onChoose }: { option: SegmentedOption<T>; checked: boolean; onChoose(): void }) {
+  const hover = usePreviewOnHover(onChoose);
+  return (
+    <button type="button" role="radio" aria-checked={checked} className="segmented__option" onClick={onChoose} {...hover}>
+      <span className="segmented__label">{option.label}</span>
+      {option.detail !== undefined && <span className="segmented__detail">{option.detail}</span>}
+    </button>
   );
 }
 
@@ -58,6 +72,8 @@ export function Stepper({ label, value, min, max, onChange }: StepperProps) {
   }
 
   const commit = (next: number) => onChange(clampWhole(next, min, max));
+  const hoverDown = usePreviewOnHover(() => commit(value - 1));
+  const hoverUp = usePreviewOnHover(() => commit(value + 1));
 
   return (
     <div className="stepper">
@@ -70,6 +86,7 @@ export function Stepper({ label, value, min, max, onChange }: StepperProps) {
         aria-label={`Decrease ${label.toLowerCase()}`}
         disabled={value <= min}
         onClick={() => commit(value - 1)}
+        {...hoverDown}
       >
         −
       </button>
@@ -98,6 +115,7 @@ export function Stepper({ label, value, min, max, onChange }: StepperProps) {
         aria-label={`Increase ${label.toLowerCase()}`}
         disabled={value >= max}
         onClick={() => commit(value + 1)}
+        {...hoverUp}
       >
         +
       </button>

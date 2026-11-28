@@ -11,6 +11,8 @@ export interface ComponentToolbarProps {
   armed: ComponentKind | null;
   /** Pick a kind (its card shows in the side panel), or put it down again (null). */
   onArm(kind: ComponentKind | null): void;
+  /** The kind under the pointer, or null: the top bar's cost meter previews adding it. */
+  onHover(kind: ComponentKind | null): void;
 }
 
 /**
@@ -19,7 +21,7 @@ export interface ComponentToolbarProps {
  * to put it down. Icons also drag onto the canvas. A toolbar for assistive tech: one stop in the tab order, the arrow
  * keys, Home and End move along it.
  */
-export function ComponentToolbar({ components, armed, onArm }: ComponentToolbarProps) {
+export function ComponentToolbar({ components, armed, onArm, onHover }: ComponentToolbarProps) {
   const [current, setCurrent] = useState(0);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const focusAt = (index: number) => {
@@ -63,6 +65,8 @@ export function ComponentToolbar({ components, armed, onArm }: ComponentToolbarP
             onDragStart={(event) => handleDragStart(event, kind)}
             onFocus={() => setCurrent(index)}
             onClick={() => onArm(armed === kind ? null : kind)}
+            onMouseEnter={() => onHover(kind)}
+            onMouseLeave={() => onHover(null)}
           >
             <ComponentArt kind={kind} size={32} />
             <span className="component-bar__tip" aria-hidden>

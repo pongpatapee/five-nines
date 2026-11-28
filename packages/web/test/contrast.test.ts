@@ -223,6 +223,14 @@ const TEXT: Audit[] = [
   { selector: '.intro-card__tip', on: ['var(--paper-card)', 'var(--highlighter)'] },
   { selector: '.intro-card__tip-who', on: ['var(--highlighter)'], inheritsSize: 'var(--text-md)' },
   { selector: '.intro-diagram__label', on: ['var(--paper-card)', 'var(--highlighter)'] },
+  // The cost meter in the top bar, in each standing, and a pending choice's change beside it.
+  { selector: '.cost-meter__value', on: ['var(--paper)'] },
+  { selector: '.cost-meter__budget', on: ['var(--paper)'] },
+  { selector: ".cost-meter[data-standing='close'] .cost-meter__value", on: ['var(--paper)'], inheritsSize: 'var(--text-md)' },
+  { selector: ".cost-meter[data-standing='over'] .cost-meter__value", on: ['var(--paper)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.cost-meter__preview', on: ['var(--paper)'] },
+  { selector: ".cost-meter__preview[data-standing='close']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
+  { selector: ".cost-meter__preview[data-standing='over']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
   // Building: the component bar's tooltip, the canvas hint, the panel's way back to the checks and the picked card.
   { selector: '.component-bar__tip-product', on: ['var(--paper-card)'] },
   { selector: '.component-bar__tip-concept', on: ['var(--paper-card)'] },

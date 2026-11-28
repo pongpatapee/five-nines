@@ -15,11 +15,13 @@ export interface InspectorProps {
   /** Already resolved against the draft: never points at something that doesn't exist. */
   selection: CanvasSelection;
   onNodeChange(node: NodeSpec): void;
+  /** The node a hovered option would make, or null: the top bar's cost meter previews it. */
+  onNodePreview(node: NodeSpec | null): void;
   onDelete(): void;
 }
 
 /** Settings and expected load for the selected node, or what the selected connection is. */
-export function Inspector({ level, draft, load, selection, onNodeChange, onDelete }: InspectorProps) {
+export function Inspector({ level, draft, load, selection, onNodeChange, onNodePreview, onDelete }: InspectorProps) {
   if (selection.kind === 'edge') return <EdgeInspector edge={selection.edge} onDelete={onDelete} />;
   if (selection.id === CLIENTS_ID) return <ClientsInspector />;
 
@@ -28,7 +30,7 @@ export function Inspector({ level, draft, load, selection, onNodeChange, onDelet
   return (
     <section className="editor-section inspector" aria-label={`Inspector: ${node.id}`}>
       <InspectorHeader kind={node.kind} title={node.id} onDelete={onDelete} />
-      <NodeFields key={node.id} spec={node} onChange={onNodeChange} level={level} />
+      <NodeFields key={node.id} spec={node} onChange={onNodeChange} onPreview={onNodePreview} level={level} />
       <div className="inspector__cost">
         <span className="muted">Monthly cost</span>
         <span className="num">{formatUsdPerMonth(nodeCostUsdPerMonth(node))}</span>

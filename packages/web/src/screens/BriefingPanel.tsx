@@ -1,16 +1,13 @@
-import { designCostUsdPerMonth, levelNumbers, type Design, type Level } from '@five-nines/sim';
+import { levelNumbers, type Level } from '@five-nines/sim';
 import { Fragment, useMemo } from 'react';
 import { COMPONENTS } from '../components/registry.ts';
 import { capitalize } from '../format.ts';
 import { BriefingCard, cast, CastLine, componentNames, marks, NumbersBox, story, troublemakerTease, words } from '../theme/index.ts';
-import { CostMeter } from './CostMeter.tsx';
 import { LevelProduct } from './LevelProduct.tsx';
 
 export interface BriefingPanelProps {
   level: Level;
   levelNumber: number;
-  /** The design whose cost the meter shows: the draft in build mode, the run snapshot otherwise. */
-  design: Design;
   collapsed: boolean;
   onToggle(): void;
   /** Opens the napkin-math working again; null when there's none to show yet, or it can't open now. */
@@ -22,7 +19,7 @@ export interface BriefingPanelProps {
 }
 
 /**
- * Left side panel, in every mode: the live cost, then the theme's briefing card (the founder's line, the goal, the
+ * Left side panel, in every mode: the theme's briefing card (the founder's line, the goal, the
  * mentor's margin note, the numbers drawn, and the opt-in napkin challenge). Behind its "more": the boss's brief, the
  * plain briefing, the full numbers, the troublemaker's tease and the component reference card. The plain briefing and
  * the numbers are the source of truth; the card is the way into them (docs/design.md, "Briefing").
@@ -30,14 +27,12 @@ export interface BriefingPanelProps {
 export function BriefingPanel({
   level,
   levelNumber,
-  design,
   collapsed,
   onToggle,
   onShowEstimateWorking,
   onOpenEstimate,
   estimateBonus = false,
 }: BriefingPanelProps) {
-  const cost = designCostUsdPerMonth(design);
   const tease = troublemakerTease(level);
   const numbers = useMemo(() => levelNumbers(level), [level]);
   const memo = useMemo(() => story.memo(level.id, numbers), [level.id, numbers]);
@@ -67,7 +62,6 @@ export function BriefingPanel({
       </div>
 
       <div className="briefing__scroll">
-        <CostMeter costUsdPerMonth={cost} budgetUsdPerMonth={level.requirements.budgetUsdPerMonth} />
         <BriefingCard
           memo={memo}
           numbers={numbers}

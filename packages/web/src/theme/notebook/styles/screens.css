@@ -1108,8 +1108,8 @@
 
 /*
  * Narrower screens give the page title and the buttons room, in steps: first the logo alone leads back to the contents
- * and the sound toggle is just its speaker (both keep their title for the name), then the mode steps go, since the
- * right panel already shows the mode. The title truncates only as a last resort.
+ * and the sound toggle is just its speaker (both keep their title for the name), then the mode steps go (making room for
+ * the cost meter), since the right panel already shows the mode. The title truncates only as a last resort.
  */
 @media (max-width: 1500px) {
   .topbar__wordmark,
@@ -1120,7 +1120,7 @@
   }
 }
 
-@media (max-width: 1250px) {
+@media (max-width: 1360px) {
   .topbar .mode-steps {
     display: none;
   }
@@ -1398,38 +1398,58 @@
   padding-left: var(--space-5);
 }
 
-/* ------------------------------------------------------------------ cost meter */
+/* ------------------------------------------------------------------ cost meter (in the top bar) */
 
+/*
+ * The figure over a thin hand-ruled bar. Ink while comfortably under budget, amber with "!" past 90%, red with "✕"
+ * over. A pending choice's change sits beside the bar (which gives it room), with a dashed tick where the total lands,
+ * so the meter keeps its width and nothing around it moves.
+ */
 .cost-meter {
   display: grid;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border: var(--stroke-pen) solid var(--ink);
-  border-radius: var(--radius-hand);
-  background: var(--paper-card);
-}
-
-.cost-meter__row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
+  gap: 3px;
+  width: 15.5rem;
 }
 
 .cost-meter__value {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  font-size: var(--text-md);
   font-weight: 700;
-  color: var(--text-strong);
+  line-height: 1.1;
+  color: var(--ink);
 }
 
-.cost-meter__value .muted {
+.cost-meter__budget {
   font-size: var(--text-xs);
   font-weight: 400;
+  color: var(--text-muted);
 }
 
-/* A hand-ruled bar, filled with pencil hatching. */
+.cost-meter__mark {
+  font-weight: 700;
+}
+
+.cost-meter[data-standing='close'] .cost-meter__value {
+  color: var(--amber-text);
+}
+
+.cost-meter[data-standing='over'] .cost-meter__value {
+  color: var(--red-pen-text);
+}
+
+.cost-meter__gauge {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .cost-meter__track {
-  height: 10px;
-  overflow: hidden;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 3rem;
+  height: 7px;
   border: 1.5px solid var(--ink);
   border-radius: 3px 6px 2px 5px;
   background: var(--paper);
@@ -1437,32 +1457,44 @@
 
 .cost-meter__fill {
   height: 100%;
-  background: repeating-linear-gradient(-45deg, var(--green-pen) 0 2px, transparent 2px 5px);
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 2px, transparent 2px 4px);
   transition: width var(--duration) var(--ease);
 }
 
-.cost-meter.is-over {
-  border-color: var(--red-pen);
+.cost-meter[data-standing='close'] .cost-meter__fill {
+  background: repeating-linear-gradient(-45deg, var(--amber-pen) 0 2px, transparent 2px 4px);
 }
 
-.cost-meter.is-over .cost-meter__value {
-  color: var(--red-pen-text);
+.cost-meter[data-standing='over'] .cost-meter__fill {
+  background: var(--red-pen);
 }
 
-.cost-meter.is-over .cost-meter__fill {
-  background: repeating-linear-gradient(-45deg, var(--red-pen) 0 2px, transparent 2px 5px);
+.cost-meter__tick {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 0;
+  border-left: 2px dashed var(--ink);
+  transform: translateX(-1px);
 }
 
-.cost-meter__warning {
+.cost-meter__preview {
+  flex: none;
   font-size: var(--text-xs);
   font-weight: 700;
-  color: var(--red-pen-text);
+  color: var(--ink);
 }
 
-.cost-meter--compact {
-  min-width: 210px;
-  padding: 2px var(--space-2) var(--space-1);
-  gap: 2px;
+.cost-meter__preview:empty {
+  display: none;
+}
+
+.cost-meter__preview[data-standing='close'] {
+  color: var(--amber-text);
+}
+
+.cost-meter__preview[data-standing='over'] {
+  color: var(--red-pen-text);
 }
 
 /* ------------------------------------------------------------------ stage status */

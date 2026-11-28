@@ -6,7 +6,7 @@
  * The editor owns only UI state (selection). The draft lives in the store; every edit goes through `onDraftChange`
  * using the pure draft operations from `canvas/`.
  */
-import { checkConnection, peakLoad, type ComponentKind, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
+import { checkConnection, peakLoad, type ComponentKind, type Design, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   addNode,
@@ -33,6 +33,7 @@ import { Inspector } from './Inspector.tsx';
 import { IssueList } from './IssueList.tsx';
 import { issueMarks, runBlocker, sortIssues } from './issues.ts';
 import { ComponentInfo } from './ComponentInfo.tsx';
+import { pendingDesign } from './pending.ts';
 import { ComponentToolbar } from './ComponentToolbar.tsx';
 import {
   centeredAt,
@@ -71,13 +72,18 @@ export interface EditorProps {
   /** A message about the last run attempt that didn't start (e.g. the simulation worker failed). Null when none. */
   notice: string | null;
   /**
+   * The design a pending choice would make, or null: a component hovered or picked on the bar (added), or a size or
+   * count hovered in the inspector. The top bar's cost meter shows the change.
+   */
+  onCostPreview?: (design: Design | null) => void;
+  /**
    * Whether the editor is the surface the player is using. False while something covers it (e.g. the debrief):
    * keyboard shortcuts (R, Delete) are off and the editor is inert. Default true.
    */
   active?: boolean;
 }
 
-export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, notice, active = true }: EditorProps) {
+export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, notice, onCostPreview, active = true }: EditorProps) {
   const handleRef = useRef<CanvasHandle | null>(null);
   const [rawSelection, setRawSelection] = useState<CanvasSelection | null>(null);
   const selection = resolveSelection(draft, rawSelection);
@@ -93,6 +99,19 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
     if (kind) setRawSelection(null);
   };
   useEscape(() => setArmed(null), active && armed !== null);
+
+  // The cost of what the player is reaching for: the kind under the pointer on the bar, else the picked one (as added),
+  // else the option hovered in the inspector of the selected node.
+  const [hoveredKind, setHoveredKind] = useState<ComponentKind | null>(null);
+  const [hoveredSpec, setHoveredSpec] = useState<NodeSpec | null>(null);
+  const pendingKind = hoveredKind ?? armed;
+  const selectedId = selection?.kind === 'node' ? selection.id : null;
+  const previewDesign = useMemo(
+    () => pendingDesign(draft, level, { kind: pendingKind, node: hoveredSpec?.id === selectedId ? hoveredSpec : null }),
+    [draft, level, pendingKind, hoveredSpec, selectedId],
+  );
+  useEffect(() => onCostPreview?.(previewDesign), [onCostPreview, previewDesign]);
+  useEffect(() => () => onCostPreview?.(null), [onCostPreview]);
 
   const sortedIssues = useMemo(() => sortIssues(issues), [issues]);
   const marks = useMemo(() => issueMarks(issues), [issues]);
@@ -246,7 +265,7 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
           reserveTop={COMPONENT_BAR_RESERVE}
           deleteKey={active}
         />
-        <ComponentToolbar components={level.components} armed={armed} onArm={arm} />
+        <ComponentToolbar components={level.components} armed={armed} onArm={arm} onHover={setHoveredKind} />
         {hint && (
           <p className="canvas-hint" role="status" data-stage={armed ? 'armed' : draft.design.nodes.length === 0 ? 'place' : 'connect'}>
             {hint}
@@ -258,7 +277,7 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
           {armed ? (
             <ComponentInfo kind={armed} onAdd={() => addInFlow(armed)} />
           ) : selection ? (
-            <Inspector level={level} draft={draft} load={load} selection={selection} onNodeChange={updateNode} onDelete={deleteSelection} />
+            <Inspector level={level} draft={draft} load={load} selection={selection} onNodeChange={updateNode} onNodePreview={setHoveredSpec} onDelete={deleteSelection} />
           ) : (
             <IssueList issues={sortedIssues} onSelectNode={selectNode} />
           )}

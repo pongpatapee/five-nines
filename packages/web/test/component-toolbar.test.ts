@@ -11,7 +11,7 @@ import { build, componentNames } from '../src/theme/index.ts';
 const flashSale = getLevel('10-flash-sale')!;
 
 describe('the component bar', () => {
-  const html = renderToStaticMarkup(createElement(ComponentToolbar, { components: flashSale.components, armed: 'queue', onArm: () => {} }));
+  const html = renderToStaticMarkup(createElement(ComponentToolbar, { components: flashSale.components, armed: 'queue', onArm: () => {}, onHover: () => {} }));
 
   it('is a toolbar named for what it holds, with a labelled, draggable button per kind on the palette', () => {
     expect(html).toContain(`role="toolbar" aria-label="${build.toolbar}"`);
