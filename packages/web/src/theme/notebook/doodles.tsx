@@ -1,6 +1,7 @@
 /**
  * Ink doodles for each component kind, game-icon style: the outline of the thing itself (a drum of disks, a rack
- * tower, a chip struck by lightning, a fork, a conveyor of envelopes, a person with a phone), inked and washed with
+ * tower, a chip struck by lightning, a fork, a conveyor of envelopes, a person with a phone, a ringed globe, a
+ * signpost), inked and washed with
  * token colours. The palette, the inspector and the canvas nodes use them. Decorative.
  *
  * `DOODLES` is the notebook's art registry, keyed like the component registry (`components/registry.ts`): adding a
@@ -178,6 +179,41 @@ const DOODLES: Record<DoodleKind, ReactNode> = {
       />
       <path d="M4,9 C4,6.6 24,6.6 24,9 C24,11.5 4,11.5 4,9 Z" style={{ ...wash('--paper-card'), ...STROKE }} />
       <path d="M5.7,16.2 C10,18.6 18,18.6 22.3,16.2" style={STROKE_BACK} />
+    </>
+  ),
+
+  // A globe ringed by edge locations: copies of your files all around the world.
+  cdn: (
+    <>
+      <path
+        d="M14,4.6 C19.4,4.5 23.5,8.8 23.4,14 C23.3,19.3 19.2,23.5 14,23.4 C8.7,23.3 4.5,19.2 4.6,14 C4.7,8.8 8.8,4.7 14,4.6 Z"
+        style={washed('--wash-green')}
+      />
+      <path
+        d="M14,4.7 C10.6,8.6 10.6,19.4 14,23.3 C17.4,19.4 17.4,8.6 14,4.7 M5,11 C10.6,12 17.4,12 23,11 M5,17 C10.6,16 17.4,16 23,17"
+        style={STROKE_BACK}
+      />
+      <circle cx="4.2" cy="6" r="2.1" style={washed('--highlighter', 1.4)} />
+      <circle cx="24.4" cy="8.4" r="2.1" style={washed('--highlighter', 1.4)} />
+      <circle cx="21.6" cy="24.2" r="2.1" style={washed('--highlighter', 1.4)} />
+      <circle cx="4.8" cy="22.4" r="2.1" style={washed('--highlighter', 1.4)} />
+    </>
+  ),
+
+  // A signpost with two arrows pointing different ways: each user sent to the nearest region.
+  dns: (
+    <>
+      <path d="M14,3 L14,26" style={STROKE} />
+      <path d="M9.6,26 C12,25.4 16,25.4 18.4,26" style={STROKE} />
+      <path
+        d="M14.6,5 C18,4.8 20.6,4.8 23.4,5 L26.4,8.2 L23.4,11.4 C20.6,11.6 18,11.6 14.6,11.4 Z"
+        style={washed('--wash-blue')}
+      />
+      <path
+        d="M13.4,13.4 C10,13.2 7.4,13.2 4.6,13.4 L1.6,16.6 L4.6,19.8 C7.4,20 10,20 13.4,19.8 Z"
+        style={washed('--wash-yellow')}
+      />
+      <path d="M17,8.2 L22,8.2 M6,16.6 L11,16.6" style={STROKE_BACK} />
     </>
   ),
 };

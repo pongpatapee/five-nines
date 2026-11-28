@@ -8,8 +8,10 @@ import {
   BLOB_STORAGE,
   CACHE,
   CACHE_SIZES,
+  CDN,
   COMPONENTS_IN_CAMPAIGN,
   DATABASE_SIZES,
+  DNS,
   LOAD_BALANCER,
   PAYMENT_PROVIDER,
   QUEUE,
@@ -22,7 +24,7 @@ import { formatCompact, formatCount, formatUsdCents, formatUsdPerMonth } from '.
 import type { LevelAccess } from '../progression/index.ts';
 
 /** The ideas the guide explains besides the components. */
-export const CONCEPT_IDS = ['nines', 'p99', 'utilization', 'scaling', 'redundancy', 'errorBudget'] as const;
+export const CONCEPT_IDS = ['nines', 'p99', 'utilization', 'scaling', 'redundancy', 'errorBudget', 'distance'] as const;
 export type ConceptId = (typeof CONCEPT_IDS)[number];
 
 export type GuideEntryId = ComponentKind | ConceptId;
@@ -34,7 +36,8 @@ export function isConceptId(id: GuideEntryId): id is ConceptId {
 /**
  * The level that introduces each concept: the first page whose play depends on it. Availability, p99 and the 70% rule
  * are all on page 1's requirements; scaling up against scaling out is page 2's choice; a spare server and the error
- * budget become the lesson on page 3, where a crash spends it.
+ * budget become the lesson on page 3, where a crash spends it. Distance, the round trip no server size shortens, is
+ * the first lesson of Worldwide.
  */
 export const CONCEPT_INTRODUCED_AT: Readonly<Record<ConceptId, string>> = {
   nines: '01-hello-traffic',
@@ -43,11 +46,12 @@ export const CONCEPT_INTRODUCED_AT: Readonly<Record<ConceptId, string>> = {
   scaling: '02-scale-out',
   redundancy: '03-pull-the-plug',
   errorBudget: '03-pull-the-plug',
+  distance: '12-around-the-world',
 };
 
 /**
  * Components in the order a design meets them, for the guide's table of contents: the ones some level offers. A kind
- * in the catalog that no level uses yet (blob storage) has an entry, but no page leads to it, so it is neither shown
+ * in the catalog that no level uses yet has an entry, but no page leads to it, so it is neither shown
  * nor counted as still to come.
  */
 export const COMPONENT_ORDER: readonly ComponentKind[] = COMPONENTS_IN_CAMPAIGN;
@@ -146,6 +150,26 @@ export function specTable(kind: ComponentKind): SpecTable {
           ['storage', 'unlimited', `${formatUsdCents(BLOB_STORAGE.usdPerGbMonth)} per GB a month`],
         ],
       };
+    case 'cdn':
+      return {
+        columns: ['Use', 'What you get', 'Price'],
+        rows: [
+          ['a hit', `answered in ${CDN.edgeRttMs + CDN.edgeServeMs} ms, near any user`, `${formatUsdCents(CDN.usdPerMillionRequests)} per million requests`],
+          ['a miss', 'fetched from the bucket, the user\'s own distance', 'the bucket\'s GET price on top'],
+          ['edge cache', `${formatCount(CDN.edgeCacheGb)} GB per area`, 'included'],
+        ],
+      };
+    case 'dns':
+      return {
+        columns: ['Option', 'Notices a dark region in', 'Price'],
+        rows: [
+          ...DNS.healthCheckIntervalsSec.map((sec) => [
+            `${sec} s checks`,
+            `about ${sec * DNS.failureThreshold} s`,
+            `${perMonth(DNS.usdPerMonth)} + ${perMonth(DNS.usdPerHealthCheck * (sec === 10 ? 2 : 1))} per region`,
+          ]),
+        ],
+      };
   }
 }
 
@@ -160,4 +184,7 @@ export const ESTIMATE_GUIDE_ENTRY: Readonly<Record<EstimateQuantity, GuideEntryI
   shardsAtFullLoad: 'shards',
   coldCacheOverload: 'cache',
   queueDrainRateNeeded: 'queue',
+  edgeHitRateNeeded: 'cdn',
+  vcpusInBusiestRegion: 'dns',
+  vcpusForSurvivor: 'dns',
 };

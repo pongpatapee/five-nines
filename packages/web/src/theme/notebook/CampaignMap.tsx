@@ -101,7 +101,7 @@ export function CampaignMap({
           className="campaign-map__svg"
           viewBox={`0 0 ${MAP_SIZE.width} ${MAP_SIZE.height}`}
           role="group"
-          aria-label={`Campaign map. ${written.map((chapter, c) => `Chapter ${c + 1}, ${chapter.title}: ${chapter.levelIds.length} pages${chapterLockText(chapterAccess[chapter.id])}.`).join(' ')} Later chapters coming soon.`}
+          aria-label={`Campaign map. ${written.map((chapter, c) => `Chapter ${c + 1}, ${chapter.title}: ${chapter.levelIds.length} pages${chapterLockText(chapterAccess[chapter.id])}.`).join(' ')}${planned.length > 0 ? ' Later chapters coming soon.' : ''}`}
         >
           {written.map((chapter, c) => (
             <ChapterLabel

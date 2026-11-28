@@ -35,7 +35,9 @@ function liveUtilization(kind: ComponentKind | 'clients', node: NodeFrame | unde
 
 /** The frame every node shares: handles, header, marks, selection and the failing glow. */
 export function NodeShell({ id, kind, config, copies = 1, costUsdPerMonth, selected, hasTarget = true, children }: NodeShellProps) {
-  const { live, marks, forecast, notes } = useDecorations();
+  const { live, marks, forecast, notes, costs } = useDecorations();
+  // A use-billed part's price depends on the level's traffic: the canvas is given it when it knows the level.
+  const cost = costs?.[id] ?? costUsdPerMonth;
   // While building, the dial reads the expected peak; during playback, the busiest machine right now.
   const reading = live ? liveUtilization(kind, live.nodes[id]) : forecast?.[id];
   const note = notes[id];
@@ -71,7 +73,7 @@ export function NodeShell({ id, kind, config, copies = 1, costUsdPerMonth, selec
       </div>
       <div className="design-node__id-row">
         <div className="design-node__id">{id}</div>
-        {costUsdPerMonth !== undefined && <span className="design-node__cost num">{formatUsdPerMonth(costUsdPerMonth)}</span>}
+        {cost !== undefined && <span className="design-node__cost num">{formatUsdPerMonth(cost)}</span>}
       </div>
       {reading === undefined ? (
         <div className="design-node__config">{config}</div>

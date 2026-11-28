@@ -174,7 +174,7 @@ function LevelPage({ level }: LevelScreenProps) {
         level={level}
         levelNumber={levelIndex + 1}
         mode={mode}
-        cost={briefingCollapsed ? designCostUsdPerMonth(shownDraft.design) : null}
+        cost={briefingCollapsed ? designCostUsdPerMonth(shownDraft.design, level) : null}
         onShowSolution={mode.kind === 'build' || mode.kind === 'result' ? showSolution : null}
         solutionLabel={solutionCosts ? cast.giveUp.show : cast.giveUp.showFree}
         onSwitchBack={mode.kind === 'build' && stashed ? handleSwitchBack : null}

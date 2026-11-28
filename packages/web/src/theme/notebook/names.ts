@@ -3,7 +3,8 @@
  * payment service. The generic concept always stays beside the product, because the concept is what the game teaches;
  * the product is what the player will meet at work. Copy that explains a concept keeps the concept's words.
  */
-import type { ComponentName, NamedKind } from '../contract.ts';
+import type { RegionId } from '@five-nines/sim';
+import type { ComponentName, NamedKind, RegionName } from '../contract.ts';
 
 export const COMPONENT_NAMES: Readonly<Record<NamedKind, ComponentName>> = {
   clients: {
@@ -66,4 +67,23 @@ export const COMPONENT_NAMES: Readonly<Record<NamedKind, ComponentName>> = {
     phrase: 'S3 bucket',
     about: 'On AWS, this is S3 (Simple Storage Service): object storage in buckets, keyed by path, billed by the GB and the request.',
   },
+  cdn: {
+    product: 'CloudFront',
+    concept: 'CDN',
+    phrase: 'CloudFront CDN',
+    about: "On AWS, the CDN is CloudFront: hundreds of edge locations near users, caching your files and fetching misses from an S3 bucket.",
+  },
+  dns: {
+    product: 'Route 53',
+    concept: 'DNS routing',
+    phrase: 'Route 53 DNS',
+    about: "On AWS, Route 53 answers DNS lookups. Latency-based routing gives each user the nearest region, and health checks take a dead one out.",
+  },
+};
+
+/** The game's three AWS regions, by where their data centres are and whose users are near. */
+export const REGION_NAMES: Readonly<Record<RegionId, RegionName>> = {
+  'us-east-1': { place: 'N. Virginia', area: 'North America' },
+  'eu-west-1': { place: 'Ireland', area: 'Europe' },
+  'ap-southeast-1': { place: 'Singapore', area: 'Asia' },
 };

@@ -78,12 +78,13 @@ describe('every written chapter', () => {
     for (const line of founderLines(promotion.beats)) expect(withoutTitles(line)).not.toMatch(/\d/);
   });
 
-  it('climbs the ladder: Synergy Intern, 10x Engineer, Paradigm Architect, Chief Disruption Officer', () => {
+  it('climbs the ladder: Synergy Intern, 10x Engineer, Paradigm Architect, Chief Disruption Officer, Engineer', () => {
     expect([story.startingTitle, ...WRITTEN.map(([id]) => story.promotions[id]!.title)]).toEqual([
       'Synergy Intern',
       '10x Engineer',
       'Paradigm Architect',
       'Chief Disruption Officer',
+      'Engineer',
     ]);
   });
 

@@ -1,4 +1,4 @@
-import { CLIENTS_ID, nodeCostUsdPerMonth, type Edge, type Level, type NodeSpec, type PeakLoad } from '@five-nines/sim';
+import { CLIENTS_ID, nodeCostsUsdPerMonth, type Edge, type Level, type NodeSpec, type PeakLoad } from '@five-nines/sim';
 import type { CanvasSelection, Draft } from '../canvas/types.ts';
 import { formatUsdPerMonth } from '../format.ts';
 import { GuideLink } from '../guide/FieldGuideProvider.tsx';
@@ -32,7 +32,7 @@ export function Inspector({ level, draft, load, selection, onNodeChange, onDelet
       <NodeFields key={node.id} spec={node} onChange={onNodeChange} level={level} />
       <div className="inspector__cost">
         <span className="muted">Monthly cost</span>
-        <span className="num">{formatUsdPerMonth(nodeCostUsdPerMonth(node))}</span>
+        <span className="num">{formatUsdPerMonth(nodeCostsUsdPerMonth(draft.design, level)[node.id] ?? 0)}</span>
       </div>
       <ExpectedLoad nodeId={node.id} load={load} />
       <GuideLink entry={node.kind} className="inspector__guide" />

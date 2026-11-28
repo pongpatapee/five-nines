@@ -15,6 +15,7 @@ import type { LevelNumbers } from '@five-nines/sim';
 import { formatCount, formatDuration, formatMs } from '../../format.ts';
 import type { AllHandsScene, LevelMemo, Promotion, StoryScript } from '../contract.ts';
 import { bigCount, shareText } from './numbers.tsx';
+import { REGION_NAMES } from './names.ts';
 
 const n = formatCount;
 
@@ -122,7 +123,46 @@ const LEVELS: Readonly<Record<string, LevelStory>> = {
       return `${n(x.traffic.startRps)} orders a second, then ${rps} a second for ${sec} s. The payment provider takes ${n(x.payments?.rateLimitRps ?? 0)} charges a second, ${formatMs(x.payments?.latencyMs ?? 0)} each. Answer within ${formatMs(x.requirements.p99Ms)}, charge every order within ${formatDuration(x.requirements.processWithinSec ?? 0)}.`;
     },
   },
+  '12-around-the-world': {
+    product: 'Everything Tube · the trailer',
+    hype: "The trailer drops worldwide. Everyone, everywhere, at once. Geography is a legacy system.",
+    goal: 'Serve the trailer fast to viewers on every continent, from one bucket.',
+    translation: (x) =>
+      `${climb(x)} requests a second for ${n(x.media?.count ?? 0)} video segments, answered within ${formatMs(x.requirements.p99Ms)} in ${farAreas(x)} too.`,
+    sticky: { from: 'Doug, Naming Department', text: 'Tube. Everything Tube. The stamp still fits.' },
+  },
+  '13-closer-to-home': {
+    product: 'Everything Tube · the home feed',
+    hype: "The feed should feel like it's right there with you. Because it will be. Physically.",
+    goal: 'Answer every viewer within the limit, wherever they are.',
+    translation: (x) =>
+      `${climb(x)} page requests a second, ${formatMs(x.cpuMsPerRequest)} of CPU each, from three continents, within ${formatMs(x.requirements.p99Ms)}.`,
+  },
+  '14-lights-out': {
+    product: 'Everything Tube · launch week',
+    hype: "A region is just a place. We're bigger than places. We're a feeling.",
+    goal: 'A whole region will go dark. Keep serving everyone through it.',
+    translation: (x) =>
+      `${climb(x)} requests a second from two continents. At some point the busiest region goes dark.`,
+    sticky: { from: 'Bex, Head of Growth', text: "Europe loves us!! Like, it's 45% of everything." },
+  },
+  '15-everything-tube': {
+    product: 'Everything Tube · launch day',
+    hype: 'Every video. Every viewer. Every continent. If a region goes down, we go around it.',
+    goal: 'Launch Everything Tube to the world: videos, pages, three continents, and a region going dark.',
+    translation: (x) =>
+      `${climb(x)} requests a second, ${shareText(x.media?.share ?? 0)} of them videos. At some point the busiest region goes dark.`,
+    sticky: { from: 'Doug, Naming Department', text: 'Final stamp of the year. Make it count.' },
+  },
 };
+
+/** "Europe and Asia": the users outside the home region's part of the world. */
+function farAreas({ regions }: LevelNumbers): string {
+  return (regions?.users ?? [])
+    .filter((user) => user.near !== regions?.home)
+    .map((user) => REGION_NAMES[user.near].area)
+    .join(' and ');
+}
 
 /** Each written chapter's all-hands, by chapter id. */
 const ALL_HANDS: Readonly<Record<string, AllHandsScene>> = {
@@ -176,6 +216,15 @@ const ALL_HANDS: Readonly<Record<string, AllHandsScene>> = {
       { kind: 'margin', text: 'More writes than one database takes, caches that forget, and a partner with a rate limit. Hold on. —E.' },
     ],
   },
+  worldwide: {
+    product: 'Everything Tube',
+    beats: [
+      { kind: 'stamp', text: 'Everything Tube' },
+      { kind: 'line', role: 'founder', text: 'Team. Video is the new everything. Everyone watches it, everywhere, all the time.' },
+      { kind: 'line', role: 'founder', text: "So we're going worldwide. Every continent. Even the ones I haven't been to yet." },
+      { kind: 'line', role: 'founder', text: 'Bex has a map. It has pins in it. Make the pins happy.' },
+    ],
+  },
 };
 
 /** The promotion each written chapter hands out, by chapter id (`progression/promotion.ts` decides when). */
@@ -218,6 +267,22 @@ const PROMOTIONS: Readonly<Record<string, Promotion>> = {
       },
       { kind: 'stamp', text: 'Chief Disruption Officer' },
       { kind: 'margin', text: 'Shards, stampedes, invalidation and queues, all through launch traffic. Nothing left to teach you on one region. —E.' },
+    ],
+  },
+  // Proposed final title, for the owner to confirm (docs/story/everything-labs.md, "Promotions"): after a year of
+  // invented titles, Doug's stamp finally says the plain word. Alternative: "Chief Everything Officer".
+  worldwide: {
+    title: 'Engineer',
+    beats: [
+      { kind: 'stage', text: 'The biggest gong yet. Doug walks up holding a stamp nobody has seen before.' },
+      {
+        kind: 'line',
+        role: 'founder',
+        text: "Everything Tube is live on every continent, and it stayed up when a whole region didn't. We workshopped a lot of titles for this. Doug said no to all of them.",
+      },
+      { kind: 'stage', text: 'Doug stamps the card once, firmly.' },
+      { kind: 'stamp', text: 'Engineer' },
+      { kind: 'margin', text: 'No adjectives. You earned the plain word. It is the best one there is. —E.' },
     ],
   },
 };

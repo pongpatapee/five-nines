@@ -37,7 +37,7 @@ export function BriefingPanel({
   onOpenEstimate,
   estimateBonus = false,
 }: BriefingPanelProps) {
-  const cost = designCostUsdPerMonth(design);
+  const cost = designCostUsdPerMonth(design, level);
   const tease = troublemakerTease(level);
   const numbers = useMemo(() => levelNumbers(level), [level]);
   const memo = useMemo(() => story.memo(level.id, numbers), [level.id, numbers]);

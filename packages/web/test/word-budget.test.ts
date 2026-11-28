@@ -1,5 +1,5 @@
 /**
- * Chapter 1's word budgets (docs/design.md, "Word budgets"): the player should reach the canvas and press Run within
+ * Chapters 1 and 4's budgets (docs/design.md, "Word budgets"): the player should reach the canvas and press Run within
  * seconds, so every piece of text on the way is short. Measured from what the game actually shows: the briefing card
  * as rendered (outside "more", without the numbers drawn), the all-hands bubbles, the mentor's callout on every known
  * wrong answer, and the debrief. Later chapters may keep their longer copy. The title page the game opens on is held to
@@ -12,9 +12,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { campaignState, career, nextChapterTarget } from '../src/screens/campaign.ts';
 import { BriefingCard, cast, failureStory, ProfileCard, story, TitlePage } from '../src/theme/index.ts';
-
-const CHAPTER_1 = CHAPTERS[0]!;
-const LEVELS_1 = CHAPTER_1.levelIds.map((id) => [id, getLevel(id)!] as const);
 
 /** Words as a reader counts them: runs of text with a letter or digit in them ("75 ms" is two, "·" none). */
 const words = (text: string) => text.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
@@ -52,63 +49,80 @@ function visibleBeforeMore(level: Level): string {
     .replace(/&[a-z#0-9]+;/gi, "'");
 }
 
-describe("chapter 1's word budgets", () => {
-  it('covers the whole chapter, capstone included', () => {
-    expect(CHAPTER_1.levelIds).toEqual(['01-hello-traffic', '02-scale-out', '03-pull-the-plug', '11-everything-links']);
-  });
+/** Chapters 1 and 4 open the game and its last stretch, so both are held to the budgets. */
+const BUDGETED: readonly (readonly [number, readonly string[]])[] = [
+  [1, ['01-hello-traffic', '02-scale-out', '03-pull-the-plug', '11-everything-links']],
+  [4, ['12-around-the-world', '13-closer-to-home', '14-lights-out', '15-everything-tube']],
+];
 
-  it.each(LEVELS_1)(`%s: Chad's line is at most ${BUDGET.chad} words`, (_, level) => {
-    expect(words(memoOf(level).hype)).toBeLessThanOrEqual(BUDGET.chad);
-  });
+for (const [number, ids] of BUDGETED) {
+  const chapter = CHAPTERS[number - 1]!;
+  const levels = chapter.levelIds.map((id) => [id, getLevel(id)!] as const);
+  describe(`chapter ${number}'s word budgets`, () => {
+    it('covers the whole chapter, capstone included', () => {
+      expect(chapter.levelIds).toEqual(ids);
+    });
 
-  it.each(LEVELS_1)(`%s: has a goal line of at most ${BUDGET.goal} words`, (_, level) => {
-    const goal = memoOf(level).goal;
-    expect(goal).not.toBeNull();
-    expect(words(goal!)).toBeLessThanOrEqual(BUDGET.goal);
-  });
+    it.each(levels)(`%s: Chad's line is at most ${BUDGET.chad} words`, (_, level) => {
+      expect(words(memoOf(level).hype)).toBeLessThanOrEqual(BUDGET.chad);
+    });
 
-  it.each(LEVELS_1)("%s: Erasmus's translation is one line", (_, level) => {
-    const translation = memoOf(level).translation;
-    expect(translation.split(/[.!?](?:\s|$)/).filter((s) => s.trim()).length).toBeLessThanOrEqual(2);
-    expect(words(translation)).toBeLessThanOrEqual(BUDGET.goal);
-  });
+    it.each(levels)(`%s: has a goal line of at most ${BUDGET.goal} words`, (_, level) => {
+      const goal = memoOf(level).goal;
+      expect(goal).not.toBeNull();
+      expect(words(goal!)).toBeLessThanOrEqual(BUDGET.goal);
+    });
 
-  it.each(LEVELS_1)(`%s: shows at most ${BUDGET.beforeMore} words before "more"`, (_, level) => {
-    const text = visibleBeforeMore(level);
-    expect(text).toContain(memoOf(level).hype.split(' ')[0]);
-    expect(words(text), text).toBeLessThanOrEqual(BUDGET.beforeMore);
-  });
+    it.each(levels)("%s: Erasmus's translation is one line", (_, level) => {
+      const translation = memoOf(level).translation;
+      expect(translation.split(/[.!?](?:\s|$)/).filter((s) => s.trim()).length).toBeLessThanOrEqual(2);
+      expect(words(translation)).toBeLessThanOrEqual(BUDGET.goal);
+    });
 
-  it(`opens with an all-hands of at most ${BUDGET.allHands} words in its bubbles, on one panel`, () => {
-    const scene = story.allHands(CHAPTER_1.id)!;
-    const bubbles = scene.beats.flatMap((beat) => (beat.kind === 'line' ? [beat.text] : []));
-    expect(bubbles.length).toBeGreaterThanOrEqual(2);
-    expect(bubbles.length).toBeLessThanOrEqual(3);
-    expect(words(bubbles.join(' '))).toBeLessThanOrEqual(BUDGET.allHands);
-    // Nothing else to read but the product's stamp.
-    expect(scene.beats.filter((beat) => beat.kind !== 'line').map((beat) => beat.kind)).toEqual(['stamp']);
-  });
+    it.each(levels)(`%s: shows at most ${BUDGET.beforeMore} words before "more"`, (_, level) => {
+      const text = visibleBeforeMore(level);
+      expect(text).toContain(memoOf(level).hype.split(' ')[0]);
+      expect(words(text), text).toBeLessThanOrEqual(BUDGET.beforeMore);
+    });
 
-  it.each(LEVELS_1)(`%s: every known wrong answer gets a callout of at most ${BUDGET.callout} words`, (_, level) => {
-    for (const trap of level.antiSolutions.filter((anti) => anti.expectedFailure !== 'invalid')) {
-      const evaluation = evaluateDesign(level, trap.design);
-      if (evaluation.status !== 'graded') throw new Error(`${trap.name} should grade`);
-      const failure = failureStory(level, trap.design, evaluation);
-      expect(failure, trap.name).not.toBeNull();
-      const callout = cast.mentorCallout(failure!);
-      expect(words(callout), `${trap.name}: ${callout}`).toBeLessThanOrEqual(BUDGET.callout);
-    }
-  });
+    it(`opens with an all-hands of at most ${BUDGET.allHands} words in its bubbles, on one panel`, () => {
+      const scene = story.allHands(chapter.id)!;
+      const bubbles = scene.beats.flatMap((beat) => (beat.kind === 'line' ? [beat.text] : []));
+      expect(bubbles.length).toBeGreaterThanOrEqual(2);
+      expect(bubbles.length).toBeLessThanOrEqual(3);
+      expect(words(bubbles.join(' '))).toBeLessThanOrEqual(BUDGET.allHands);
+      // Nothing else to read but the product's stamp.
+      expect(scene.beats.filter((beat) => beat.kind !== 'line').map((beat) => beat.kind)).toEqual(['stamp']);
+    });
 
-  it.each(LEVELS_1)(`%s: debriefs in at most ${BUDGET.debriefBullets} bullets of ${BUDGET.debriefBullet} words`, (_, level) => {
-    expect(level.debrief.length).toBeLessThanOrEqual(BUDGET.debriefBullets);
-    for (const bullet of level.debrief) expect(words(bullet), bullet).toBeLessThanOrEqual(BUDGET.debriefBullet);
+    it.each(levels)(`%s: every known wrong answer gets a callout of at most ${BUDGET.callout} words`, (_, level) => {
+      for (const trap of level.antiSolutions.filter((anti) => anti.expectedFailure !== 'invalid')) {
+        const evaluation = evaluateDesign(level, trap.design);
+        if (evaluation.status !== 'graded') throw new Error(`${trap.name} should grade`);
+        const failure = failureStory(level, trap.design, evaluation);
+        expect(failure, trap.name).not.toBeNull();
+        const callout = cast.mentorCallout(failure!);
+        expect(words(callout), `${trap.name}: ${callout}`).toBeLessThanOrEqual(BUDGET.callout);
+      }
+    });
+
+    it.each(levels)(`%s: debriefs in at most ${BUDGET.debriefBullets} bullets of ${BUDGET.debriefBullet} words`, (_, level) => {
+      expect(level.debrief.length).toBeLessThanOrEqual(BUDGET.debriefBullets);
+      for (const bullet of level.debrief) expect(words(bullet), bullet).toBeLessThanOrEqual(BUDGET.debriefBullet);
+    });
   });
-});
+}
 
 /** The title page's visible words beyond the title itself: rendered, without its heading, art or screen-reader text. */
 function titlePageWords(playerTitle: string | null): string {
-  const html = renderToStaticMarkup(createElement(TitlePage, { playerTitle, goHref: '#/', contentsHref: '#/contents', sound: null }));
+  const html = renderToStaticMarkup(
+    createElement(TitlePage, {
+      playerTitle,
+      goHref: '#/',
+      contentsHref: '#/contents',
+      sound: null,
+    }),
+  );
   return html
     .replace(/<h1[\s\S]*?<\/h1>/, ' ')
     .replace(/<svg[\s\S]*?<\/svg>/g, ' ')
@@ -155,7 +169,7 @@ describe("the staff ID's word budget", () => {
   const pass = (chapters: number): Record<string, Grade> =>
     Object.fromEntries(CHAPTERS.slice(0, chapters).flatMap((chapter) => chapter.levelIds.map((id) => [id, 'pass' as Grade])));
 
-  it.each([0, 1, 2, 3])(`shows at most ${BUDGET.idCard} words, the ladder's titles included, with %i chapters passed`, (chapters) => {
+  it.each([0, 1, 2, 3, 4])(`shows at most ${BUDGET.idCard} words, the ladder's titles included, with %i chapters passed`, (chapters) => {
     const text = idCardWords(pass(chapters));
     expect(text).toContain(story.company);
     expect(text).toContain(PROFILE_CARD.stamp);

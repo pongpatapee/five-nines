@@ -9,17 +9,31 @@
 import {
   APP_SERVER_SIZES,
   AVAILABILITY_TIERS,
+  BLOB_STORAGE,
+  CDN,
   COMFORTABLE_UTILIZATION,
+  DNS,
   HOT_UTILIZATION,
   utilizationZone,
   type EstimateWorking,
   type Level,
   type NapkinSolution,
   type NapkinStep,
+  type RegionId,
 } from '@five-nines/sim';
-import { capitalize, formatCount, formatEstimate, formatMs, formatPercent, formatSeconds, formatSimTime, formatUsd } from '../../format.ts';
+import {
+  capitalize,
+  formatCount,
+  formatDurationShort,
+  formatEstimate,
+  formatMs,
+  formatPercent,
+  formatSeconds,
+  formatSimTime,
+  formatUsd,
+} from '../../format.ts';
 import type { EstimateResult, MentorEstimateScript, MentorLadderScript } from '../contract.ts';
-import { COMPONENT_NAMES } from './names.ts';
+import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 import { bigCount } from './numbers.tsx';
 import type { FailoverSituation, FailureStory, HintTopic, LatencySituation, LevelTrap } from '../situations.ts';
 
@@ -103,6 +117,11 @@ function share(fraction: number): string {
 /** What a pass allows to fail: "0.1%". */
 const PASS_BUDGET = formatPercent(1 - AVAILABILITY_TIERS.pass, 1);
 
+/** "users in Asia": the people near a region. */
+const usersIn = (area: RegionId) => `users in ${REGION_NAMES[area].area}`;
+/** "eu-west-1 (Ireland)". */
+const regionName = (region: RegionId) => `${region} (${REGION_NAMES[region].place})`;
+
 // ---------------------------------------------------------------------------- the hint ladder
 
 function where(story: FailureStory): string {
@@ -124,7 +143,16 @@ function where(story: FailureStory): string {
         : `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} requests went to a crashed instance.`;
     case 'stale':
       return `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} it handed out data that was out of date.`;
+    case 'regionDown':
+      return story.region
+        ? `Look at ${regionName(story.region)}: it went dark at ${formatSimTime(story.firstAtSec)}, and requests kept arriving at ${story.nodeId}.`
+        : `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} its region was dark.`;
+    case 'throttled':
+      return `Look at ${story.nodeId}, the ${COMPONENT_NAMES.blobStorage.phrase}: from ${formatSimTime(story.firstAtSec)} it refused GETs.`;
     case 'latency':
+      if (story.slowestArea) {
+        return `Look at who waited: ${usersIn(story.slowestArea.area)} had a p99 of ${formatMs(story.slowestArea.p99Ms)}, against a limit of ${formatMs(story.requiredMs)}.`;
+      }
       return story.worst?.busiest
         ? `Look at the p99 line, then at ${story.worst.busiest.nodeId}: p99 over the run was ${formatMs(story.p99Ms)}, and the limit is ${formatMs(story.requiredMs)}. Nothing failed outright; it was just slow.`
         : `Look at the p99 line: ${formatMs(story.p99Ms)} over the run, against a limit of ${formatMs(story.requiredMs)}.`;
@@ -182,7 +210,26 @@ function why(story: FailureStory): string {
       const limit = story.limitSec === null ? '' : ` The limit is ${seconds(story.limitSec)}.`;
       return `${story.nodeId} served reads that had missed a change.${lag}${limit}`;
     }
+    case 'regionDown': {
+      const d = story.dns;
+      if (!d) return `Nothing in front could send those users anywhere else, so every request to the dark region failed: ${share(story.lostShare)} of the run.`;
+      const noticed =
+        d.removedAtSec === null
+          ? `${d.id} never took it out of rotation`
+          : `${d.id} took ${seconds(d.removedAtSec - story.firstAtSec)} to take it out (${d.checksToRemove} failed checks, ${d.healthCheckIntervalSec} s apart)`;
+      const meanwhile = d.retries
+        ? 'Retries sent refused requests to the next region, but it had no room for them.'
+        : 'Until then its users were still sent there, and every one of their requests failed.';
+      return `${noticed}. ${meanwhile} Lost: ${share(story.lostShare)} of the run, and a pass allows ${PASS_BUDGET}.`;
+    }
+    case 'throttled':
+      return story.behindCdn
+        ? `${story.nodeId} serves at most ${formatCount(story.limitRps)} GETs a second, and the misses reached ${formatCount(story.peakGetsRps)}. The edges weren't catching enough.`
+        : `${story.nodeId} serves at most ${formatCount(story.limitRps)} GETs a second, and every media request went straight to it: up to ${formatCount(story.peakGetsRps)}. It refused the rest.`;
     case 'latency':
+      if (story.slowestArea) {
+        return `None of it was waiting in a queue: it was the distance. A request from ${REGION_NAMES[story.slowestArea.area].area} pays the trip to the server and back, and no server size makes that shorter.`;
+      }
       return story.worst
         ? mentorLatency(story.worst)
         : `p99 was ${formatMs(story.p99Ms)}, over the ${formatMs(story.requiredMs)} limit.`;
@@ -225,8 +272,15 @@ export function mentorCallout(story: FailureStory): string {
       return `${story.nodeId} filled up: ${story.workers} workers drained it too slowly, so it turned orders away.`;
     case 'deadline':
       return `Orders waited in ${story.nodeId} past the deadline: ${story.workers} workers drained it too slowly.`;
+    case 'regionDown': {
+      const where = story.region ? REGION_NAMES[story.region].place : 'A region';
+      return `${where} went dark, and its users kept being sent there: ${share(story.lostShare)} lost, and a pass allows ${PASS_BUDGET}.`;
+    }
+    case 'throttled':
+      return `${story.nodeId} was sent ${formatCount(story.peakGetsRps)} GETs a second and serves ${formatCount(story.limitRps)}. It refused the rest.`;
     case 'latency': {
       const head = `p99 hit ${formatMs(story.p99Ms)}, over the ${formatMs(story.requiredMs)} limit.`;
+      if (story.slowestArea) return `${head} The slowest were ${usersIn(story.slowestArea.area)}, at ${formatMs(story.slowestArea.p99Ms)}: they're far away.`;
       const b = story.worst?.busiest;
       if (!b) return head;
       return b.utilization >= COMFORTABLE_UTILIZATION
@@ -270,6 +324,15 @@ const GENERAL: Record<HintTopic, { concept: string; fix: string }> = {
     concept:
       'An order waits for every order ahead of it. The backlog ÷ the drain rate is how long the last one waits, so the workers must clear the backlog within the deadline.',
     fix: 'Add workers until the drain rate clears the backlog within the deadline, without asking more of the provider than its limit.',
+  },
+  regionDown: {
+    concept:
+      'A whole region can go dark. DNS only stops sending users there after enough failed health checks, and until then every one of their requests fails, unless the app retries somewhere else.',
+    fix: "Give the other region room for both regions' users, and turn on retries in another region at DNS.",
+  },
+  throttled: {
+    concept: `A bucket answers about ${formatCount(BLOB_STORAGE.readsPerSecPerPrefix)} GETs a second, and refuses the rest. It holds everything, but it is not built to serve every user directly.`,
+    fix: 'Put a CDN in front: its edges answer the popular files, so only the misses reach the bucket.',
   },
   latency: {
     concept:
@@ -491,6 +554,82 @@ export const LEVEL_HINTS: Readonly<Record<string, LevelHints>> = {
       fix: 'Size the workers between the 2,000 a second the deadline needs and the 2,500 the provider allows: 20 to 25 of them.',
     },
   },
+  '12-around-the-world': {
+    latency: {
+      concept:
+        "Distance costs time, and nothing you buy shortens it. A video fetched from the bucket in N. Virginia takes about 125 ms for a viewer in Europe and 270 ms in Asia. They're 55% of viewers, so at most 1 in 55 of their requests may be that slow: the edges must catch about 98%.",
+      fix: 'Put a CDN in front of the bucket and give it a long TTL: an hour or more. A short one throws away copies before the next viewer asks, and every miss crosses the ocean.',
+    },
+    overload: {
+      concept: `Nothing on this page has a size to outgrow. The bucket serves ${formatCount(BLOB_STORAGE.readsPerSecPerPrefix)} GETs a second, and the CDN's edges grow with the traffic.`,
+      fix: 'If something refused requests, count what reached the bucket: the edges should catch most of them.',
+    },
+    budget: {
+      concept: 'The CDN bills per request, a little more than the bucket does. You pay for the edges once, not per TTL.',
+      fix: 'One CDN with a long TTL, in front of one bucket. Nothing else is needed.',
+    },
+  },
+  '13-closer-to-home': {
+    latency: {
+      concept:
+        'A server in N. Virginia answers a user in Europe about 75 ms later than one in Ireland, and one in Asia 220 ms later. The 80 ms limit leaves room for the trip to a nearby region only, so every group of users needs servers near them.',
+      fix: 'A load balancer and app servers in each of the three regions, and DNS in front to send each user to the nearest. Size each region for its own users: North America sends half the traffic.',
+    },
+    overload: {
+      concept:
+        "DNS sends each user to their nearest region, so each region carries its own users' share, not an even split. North America sends 50% of 10,000 requests a second: 50 vCPUs of work.",
+      fix: "Size each region for its users' share at the peak, with headroom: about 4 xlarge in us-east-1, 3 in eu-west-1, 2 in ap-southeast-1.",
+    },
+    budget: {
+      concept: "Three regions of servers sized for their own users cost about the same as one big region: the work is the same, it's only in more places.",
+      fix: 'Smaller pieces fit each region more closely: large servers waste less than xlarge ones.',
+    },
+  },
+  '14-lights-out': {
+    regionDown: {
+      concept:
+        'One region can fail as a whole. DNS sends users elsewhere only after 3 failed health checks: up to 90 seconds with 30-second checks. Meanwhile every request it sends there fails, unless the app retries in the other region.',
+      fix: "Two regions behind DNS, and turn on 'Retry in another region' so the gap costs a slower answer, not a failure.",
+    },
+    overload: {
+      concept:
+        "When a region goes dark, the survivor carries everyone: all 8,000 requests a second, 80 vCPUs of work. Sized for its own 45%, it's over capacity at once.",
+      fix: "Give eu-west-1 room for both regions' users: six xlarge servers keep it around 83% busy after the outage.",
+    },
+    latency: {
+      concept: "After the outage the survivor runs hot, and North America's users now cross the Atlantic. Both show up in p99.",
+      fix: 'Give the survivor more headroom, so the queue stays short while it carries everyone.',
+    },
+    budget: {
+      concept: "Spare room in one region is cheaper than a full copy of both: only the survivor needs room for everyone.",
+      fix: "Size the region that goes dark for its own users, and the other for both.",
+    },
+  },
+  '15-everything-tube': {
+    throttled: {
+      concept:
+        'Half of 14,400 requests a second are videos: 7,200 GETs a second at the peak, more than the 5,500 a bucket serves. Viewers far from the bucket would wait anyway.',
+      fix: 'Put a CDN in front of the bucket with a long TTL. The edges answer the popular videos near every viewer, and only the misses reach the bucket.',
+    },
+    latency: {
+      concept:
+        "Every viewer needs a region nearby: the page requests pay the trip to the server and back, and Asia is 170 ms from Europe and 220 ms from N. Virginia. The videos need edges close to them too.",
+      fix: 'App servers in all three regions behind DNS, and a CDN with a long TTL for the videos.',
+    },
+    overload: {
+      concept:
+        "When North America goes dark, its 45% of the page requests move to Europe on top of Europe's own 35%: 5,760 requests a second, 57.6 vCPUs of work.",
+      fix: 'Give eu-west-1 room for both: five xlarge servers (80 vCPUs) keep it about 72% busy after the outage.',
+    },
+    regionDown: {
+      concept: 'Page 14 again: until DNS notices, users are sent into the dark region, and every one of those requests fails unless it retries elsewhere.',
+      fix: "Turn on 'Retry in another region' at DNS, or shorter health checks as well.",
+    },
+    budget: {
+      concept: "The CDN is the biggest line, and it's not optional here. The servers are where the choices are.",
+      fix: 'Size each region for its own users, and only Europe for the failover. Large servers fit closer than xlarge.',
+    },
+  },
 };
 
 // ---------------------------------------------------------------------------- hints before any failed run
@@ -564,7 +703,41 @@ const BEFORE_RUN: Readonly<Record<string, { where(trap: LevelTrap): string; why(
     why: (t) =>
       `Charging while the customer waits sends the whole spike, ${formatCount(peakOf(t))} orders a second, straight to the provider, and it refuses the rest.`,
   },
+  '12-around-the-world': {
+    where: (t) => {
+      const far = farthestUsers(t);
+      return far
+        ? `The ${usersIn(far.near)}, ${formatPercent(far.share)} of viewers: a round trip to the bucket in ${REGION_NAMES[homeOf(t)].place} takes them ${formatMs(far.rttToHomeMs)}.`
+        : 'The viewers furthest from the bucket.';
+    },
+    why: (t) =>
+      `Every video fetched from the bucket pays the round trip to ${REGION_NAMES[homeOf(t)].place} and back. No machine you buy shortens it, and p99 counts the slowest 1 in 100.`,
+  },
+  '13-closer-to-home': {
+    where: (t) => `The users furthest from your servers, at the peak of ${formatCount(peakOf(t))} requests a second.`,
+    why: (t) =>
+      `A request must travel to a server and back before anything is computed. With servers in one place, someone pays the ocean twice, and the limit is ${formatMs(t.numbers.requirements.p99Ms)}.`,
+  },
+  '14-lights-out': {
+    where: () => 'The moment the busiest region goes dark.',
+    why: () =>
+      `Two things go wrong at once: DNS keeps sending users there until ${DNS.failureThreshold} health checks fail, and the other region must carry everyone without it.`,
+  },
+  '15-everything-tube': {
+    where: (t) =>
+      `The bucket at the peak: ${formatPercent(t.numbers.media?.share ?? 0)} of ${formatCount(peakOf(t))} requests a second are videos, and it serves ${formatCount(BLOB_STORAGE.readsPerSecPerPrefix)} GETs a second.`,
+    why: () =>
+      "Everything from this chapter at once: viewers far from every machine, more videos than a bucket can serve, and a region about to go dark.",
+  },
 };
+
+/** The level's home region, where the bucket and unplaced machines run. */
+const homeOf = (trap: LevelTrap): RegionId => trap.numbers.regions?.home ?? 'us-east-1';
+/** The users furthest from home. */
+function farthestUsers(trap: LevelTrap) {
+  const users = trap.numbers.regions?.users ?? [];
+  return users.reduce<(typeof users)[number] | null>((far, user) => (far === null || user.rttToHomeMs > far.rttToHomeMs ? user : far), null);
+}
 
 /** The level's own lines, exported so tests can check every level has them. */
 export const BEFORE_RUN_HINTS = BEFORE_RUN;
@@ -663,6 +836,23 @@ function ask(w: EstimateWorking, level: Level): { question: string; unit: string
       return {
         question: `Napkin first. The sale sends ${formatCount(w.peakRps)} orders a second for ${seconds(w.spikeSec)}, and each must be charged within ${duration(w.deadlineSec)}. Say the workers start charging as orders arrive, and every order is charged by ${duration(w.deadlineSec)} after the sale ends. How many orders a second must they charge?`,
         unit: 'orders/s',
+      };
+    case 'edgeHitRateNeeded': {
+      const far = w.farAreas.map((area) => REGION_NAMES[area.near].area).join(' and ');
+      return {
+        question: `Napkin first. A video fetched from the bucket in ${REGION_NAMES[w.bucketRegion].place} takes viewers in ${far} longer than ${formatMs(w.p99Ms)}, and they send ${formatPercent(w.farShare)} of all requests. For a p99 under ${formatMs(w.p99Ms)}, what share of their requests must the CDN's edges answer?`,
+        unit: '%',
+      };
+    }
+    case 'vcpusInBusiestRegion':
+      return {
+        question: `Napkin first. At the peak, ${formatCount(w.peakRps)} requests a second, ${formatPercent(w.share)} of them from ${REGION_NAMES[w.area].area}, each needing ${formatMs(w.cpuMsPerRequest)} of CPU. DNS sends each user to the nearest region. How many vCPUs does ${w.area} keep busy?`,
+        unit: 'vCPUs',
+      };
+    case 'vcpusForSurvivor':
+      return {
+        question: `Napkin first. ${formatCount(w.peakRps)} requests a second at the peak, ${formatPercent(w.mediaShare)} of them videos the CDN serves. When ${w.dark.near} goes dark, its users (${formatPercent(w.dark.share)}) move to ${w.survivor.near}, which has its own ${formatPercent(w.survivor.share)}. At ${formatMs(w.cpuMsPerRequest)} of CPU a request, how many vCPUs must ${w.survivor.near} keep busy?`,
+        unit: 'vCPUs',
       };
   }
 }
@@ -862,6 +1052,39 @@ function workedStep(step: NapkinStep): WorkedStep {
         reason: 'Spread the orders over that time.',
         lines: [{ sum: `${n(step.orders)} ÷ ${step.windowSec} s`, result: `${n(step.result)} orders/s` }],
       };
+    case 'areaTraffic':
+      return {
+        reason: `DNS sends each user to the nearest region, so ${step.area} gets only the ${usersIn(step.area)}: ${pct(step.share)} of the traffic.`,
+        lines: [{ sum: `${n(step.rps)} × ${pct(step.share)}`, result: `${n(step.result)} req/s`, note: `to ${step.area}` }],
+      };
+    case 'slowAllowance':
+      return {
+        reason: `p99 is the time 99 requests in 100 beat. So 1 in 100 may be slower than ${formatMs(step.p99Ms)}, and no more.`,
+        lines: [{ sum: null, result: `${est(step.result)}%`, note: 'of all requests may be slow' }],
+      };
+    case 'farMissShare':
+      return {
+        reason: `Only the far viewers' misses are slow: a hit is ${formatMs(CDN.edgeRttMs + CDN.edgeServeMs)} anywhere, and a near viewer's miss is quick too. So that 1% is spread over the far viewers' requests alone.`,
+        lines: [{ sum: `${est(step.allowance)}% ÷ ${pct(step.farShare)}`, result: `${est(step.result)}%`, note: 'of their requests may miss' }],
+      };
+    case 'edgeHitRate':
+      return {
+        reason: 'Every other request of theirs must be answered at the edge.',
+        lines: [{ sum: `100% − ${est(step.missShare)}%`, result: `${est(step.result)}%`, note: 'edge hit rate' }],
+      };
+    case 'dynamicTraffic':
+      return {
+        reason: 'The videos come from the CDN and never reach an app server. Only the rest needs CPU.',
+        lines: [{ sum: `${n(step.rps)} × (100% − ${pct(step.mediaShare)})`, result: `${n(step.result)} req/s`, note: 'for the app servers' }],
+      };
+    case 'failoverTraffic':
+      return {
+        reason: `When ${step.dark.near} goes dark, DNS sends its users to the nearest region left, ${step.survivor.near}, on top of its own.`,
+        lines: [
+          { sum: `${pct(step.dark.share)} + ${pct(step.survivor.share)}`, result: pct(step.combinedShare), main: false },
+          { sum: `${n(step.rps)} × ${pct(step.combinedShare)}`, result: `${n(step.result)} req/s`, note: `to ${step.survivor.near}, after the outage` },
+        ],
+      };
   }
 }
 
@@ -901,6 +1124,14 @@ function takeaway(solution: NapkinSolution): string {
         : `You can't run ${est(t.atFullLoad)} shards. ${t.roundedUp} would each run ${pct(t.roundedUpUtilization)} busy, ${zoneWords(t.roundedUpUtilization)}; ${t.shards} run ${pct(t.utilization)} each. That's only if the shard key spreads the writes evenly.`;
     case 'stampede':
       return `About ${Number(t.times.toFixed(1))} databases' worth of reads arrive at once, and the writes come on top. Past 100% the queue grows every second, refills wait behind the misses, and even the popular items keep missing: the stampede. Keep the misses off the database, or give it the capacity for that moment.`;
+    case 'edgeTtl': {
+      const enough = t.options.filter((option) => option.hitRate >= t.needed);
+      const rates = t.options.map((option) => `${formatDurationShort(option.ttlSec)}: ${Math.floor(option.hitRate * 10) / 10}%`).join(', ');
+      const pick = enough[0]
+        ? `The shortest TTL that gets there is ${formatDurationShort(enough[0].ttlSec)}.`
+        : 'None of them gets there on its own.';
+      return `The TTL decides the hit rate: an edge forgets a video when it expires, and the next viewer's request crosses the ocean. At the peak the far edges catch, by TTL: ${rates}. ${pick}`;
+    }
     case 'normalTraffic':
       return `That's only the sale. Normal traffic, ${n(t.normalRps)} orders a second, keeps arriving on top, so give the workers some room above ${n(t.drainRate)} a second.`;
   }

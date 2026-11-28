@@ -4,10 +4,10 @@
  */
 import type { LevelNumbers, Popularity, RunSurprise, ShardKeyNumbers } from '@five-nines/sim';
 import { useId } from 'react';
-import { formatCount, formatDuration, formatMs, formatPercent, formatUsdPerMonth, GRADE_LABELS } from '../../format.ts';
+import { capitalize, formatCount, formatDuration, formatMs, formatPercent, formatUsdPerMonth, GRADE_LABELS } from '../../format.ts';
 import { tierPercent } from '../../results/grading.ts';
 import type { NumbersBoxProps, NumbersText } from '../contract.ts';
-import { COMPONENT_NAMES } from './names.ts';
+import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 
 /** "100 million", "2 million", "1 billion", "50,000": big round counts the way people say them. */
 export function bigCount(n: number): string {
@@ -42,7 +42,24 @@ function surprise(s: RunSurprise): string {
       return `a hot key: ${s.label}`;
     case 'rateLimit':
       return `the ${COMPONENT_NAMES.paymentProvider.phrase} refuses calls over its rate limit`;
+    case 'regionOutage':
+      return 'the busiest region will go dark';
   }
+}
+
+/** Where the users are: each area's share, and its round trip to the home region. */
+function usersRows(regions: NonNullable<LevelNumbers['regions']>): { label: string; value: string }[] {
+  const home = REGION_NAMES[regions.home].place;
+  return [
+    ...regions.users.map((user) => ({
+      label: `From ${REGION_NAMES[user.near].area}`,
+      value: `${share(user.share)}, ${formatMs(user.rttToHomeMs)} round trip to ${home}`,
+    })),
+    {
+      label: 'Regions you can use',
+      value: regions.offered.map((region) => `${region} (${REGION_NAMES[region].place})`).join(', '),
+    },
+  ];
 }
 
 export function numbersText(n: LevelNumbers): NumbersText {
@@ -78,6 +95,14 @@ export function numbersText(n: LevelNumbers): NumbersText {
       data.push({ label: `Shard by ${row.label}`, value: row.value });
     }
   }
+  if (n.media) {
+    const { share: mediaShare, count, label, popularity, sizeKb } = n.media;
+    data.push({
+      label: 'Media',
+      value: mediaShare === 1 ? `every request is for ${label}` : `${share(mediaShare)} of requests are for ${label}`,
+    });
+    data.push({ label: capitalize(label), value: `${bigCount(count)}, ${POPULARITY[popularity]}, ${formatCount(sizeKb)} KB each` });
+  }
   if (n.payments) {
     data.push({
       label: `${COMPONENT_NAMES.paymentProvider.product} (${COMPONENT_NAMES.paymentProvider.concept})`,
@@ -103,6 +128,7 @@ export function numbersText(n: LevelNumbers): NumbersText {
     title: 'The numbers',
     groups: [
       { heading: 'Traffic', rows: traffic },
+      ...(n.regions ? [{ heading: 'Users', rows: usersRows(n.regions) }] : []),
       ...(data.length > 0 ? [{ heading: 'Data', rows: data }] : []),
       { heading: 'To pass', rows: requirements },
     ],

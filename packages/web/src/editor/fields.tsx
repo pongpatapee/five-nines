@@ -7,31 +7,41 @@
  */
 import {
   APP_SERVER_SIZES,
+  BLOB_STORAGE,
   CACHE,
   CACHE_SIZES,
   CACHE_TTLS,
+  CDN,
+  CDN_TTLS,
   cacheCapacityKeys,
   DATABASE_SIZES,
+  DNS,
   HEALTH_CHECK,
   QUEUE,
   QUEUE_SIZES,
   READ_YOUR_WRITES_WINDOWS,
   REPLICATION,
   SHARDING,
+  USER_RTT_MS,
   workerThroughput,
   type AppServerSize,
+  type AppServerSpec,
+  type BlobStorageSpec,
+  type LoadBalancerSpec,
   type CacheSize,
   type ComponentKind,
   type DatabaseSize,
   type Level,
   type NodeSpec,
   type QueueSize,
+  type RegionId,
 } from '@five-nines/sim';
 import type { ComponentType } from 'react';
 import type { SpecOf } from '../components/registry.ts';
 import { formatCompact, formatCount, formatDurationShort, formatUsd } from '../format.ts';
 import { HEALTH_CHECK_INTERVALS, MAX_INSTANCES, MIN_INSTANCES } from './config.ts';
 import { SegmentedControl, Stepper, Toggle, type SegmentedOption } from './controls.tsx';
+import { regionNames } from '../theme/index.ts';
 
 export interface FieldsProps<K extends ComponentKind> {
   spec: SpecOf<K>;
@@ -61,10 +71,11 @@ const APP_SIZE_OPTIONS: SegmentedOption<AppServerSize>[] = (Object.keys(APP_SERV
   ),
 }));
 
-function AppServerFields({ spec, onChange }: FieldsProps<'appServer'>) {
+function AppServerFields({ spec, onChange, level }: FieldsProps<'appServer'>) {
   const { vcpu, usdPerMonth } = APP_SERVER_SIZES[spec.size];
   return (
     <>
+      <RegionField spec={spec} onChange={onChange} level={level} />
       <div className="field">
         <div className="field__label">Size</div>
         <SegmentedControl label="Size" options={APP_SIZE_OPTIONS} value={spec.size} onChange={(size) => onChange({ ...spec, size })} />
@@ -92,10 +103,11 @@ function AppServerFields({ spec, onChange }: FieldsProps<'appServer'>) {
 
 const INTERVAL_OPTIONS: SegmentedOption<number>[] = HEALTH_CHECK_INTERVALS.map((sec) => ({ value: sec, label: `${sec} s` }));
 
-function LoadBalancerFields({ spec, onChange }: FieldsProps<'loadBalancer'>) {
+function LoadBalancerFields({ spec, onChange, level }: FieldsProps<'loadBalancer'>) {
   const detectSec = spec.healthCheckIntervalSec * HEALTH_CHECK.unhealthyThreshold;
   return (
     <>
+      <RegionField spec={spec} onChange={onChange} level={level} />
       <div className="field">
         <div className="field__label">Health-check interval</div>
         <SegmentedControl
@@ -401,15 +413,106 @@ function PaymentProviderFields({ level }: FieldsProps<'paymentProvider'>) {
   );
 }
 
-function BlobStorageFields(_props: FieldsProps<'blobStorage'>) {
+function BlobStorageFields({ spec, onChange, level }: FieldsProps<'blobStorage'>) {
+  return (
+    <>
+      <RegionField spec={spec} onChange={onChange} level={level} />
+      <div className="field">
+        <div className="field__label">Blob storage</div>
+        <p className="field__help">
+          Nothing to size: it holds every object. Each GET waits {formatCount(BLOB_STORAGE.firstByteMs)} ms for its first
+          byte, plus the trip there, and it serves {formatCount(BLOB_STORAGE.readsPerSecPerPrefix)} GETs a second: it
+          refuses the rest. You pay per GET and per GB stored.
+        </p>
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Worldwide: regions, the CDN, DNS routing
+// ---------------------------------------------------------------------------
+
+/** Where a machine runs, in a level that offers more than one region. Nothing elsewhere. */
+function RegionField({ spec, onChange, level }: { spec: AppServerSpec | LoadBalancerSpec | BlobStorageSpec; onChange(node: NodeSpec): void; level: Level }) {
+  const offered = level.workload.regions?.offered ?? [];
+  if (offered.length < 2) return null;
+  const options: SegmentedOption<RegionId>[] = offered.map((region) => ({
+    value: region,
+    label: region,
+    detail: <span>{regionNames[region].place}</span>,
+  }));
   return (
     <div className="field">
-      <div className="field__label">Blob storage</div>
+      <div className="field__label">Region</div>
+      <SegmentedControl
+        label="Region"
+        options={options}
+        value={spec.region ?? offered[0]!}
+        onChange={(region) => onChange({ ...spec, region } as NodeSpec)}
+      />
       <p className="field__help">
-        Nothing to size: it holds as much as you put in and spreads requests over key prefixes. You pay for what you
-        store and for each read and write.
+        Users near a region reach it in {formatCount(USER_RTT_MS)} ms; a farther one adds the trip between regions.
       </p>
     </div>
+  );
+}
+
+const EDGE_TTL_OPTIONS: SegmentedOption<number>[] = CDN_TTLS.map((sec) => ({ value: sec, label: formatDurationShort(sec) }));
+
+function CdnFields({ spec, onChange }: FieldsProps<'cdn'>) {
+  return (
+    <div className="field">
+      <div className="field__label">Edge expiry (TTL)</div>
+      <SegmentedControl
+        label="Edge expiry (TTL)"
+        options={EDGE_TTL_OPTIONS}
+        value={spec.ttlSec}
+        onChange={(ttlSec) => onChange({ ...spec, ttlSec })}
+      />
+      <p className="field__help">
+        How long an edge keeps a copy before fetching it again. A hit answers in{' '}
+        {formatCount(CDN.edgeRttMs + CDN.edgeServeMs)} ms from anywhere; a miss goes all the way to the bucket. Every
+        area's edges start empty.
+      </p>
+    </div>
+  );
+}
+
+const DNS_INTERVAL_OPTIONS: SegmentedOption<number>[] = DNS.healthCheckIntervalsSec.map((sec) => ({
+  value: sec,
+  label: `${sec} s`,
+  detail: <span>{formatUsd(DNS.usdPerHealthCheck * (sec === 10 ? 2 : 1))}/region</span>,
+}));
+
+function DnsFields({ spec, onChange }: FieldsProps<'dns'>) {
+  return (
+    <>
+      <div className="field">
+        <div className="field__label">Health-check interval</div>
+        <SegmentedControl
+          label="Health-check interval"
+          options={DNS_INTERVAL_OPTIONS}
+          value={spec.healthCheckIntervalSec}
+          onChange={(sec) => onChange({ ...spec, healthCheckIntervalSec: sec === 10 ? 10 : 30 })}
+        />
+        <p className="field__help">
+          Each user goes to the nearest region in rotation. After {DNS.failureThreshold} failed checks (about{' '}
+          {spec.healthCheckIntervalSec * DNS.failureThreshold} s here) a dark region leaves it.
+        </p>
+      </div>
+      <div className="field">
+        <Toggle
+          label="Retry in another region"
+          checked={spec.retryOtherRegion}
+          onChange={(retryOtherRegion) => onChange({ ...spec, retryOtherRegion })}
+        />
+        <p className="field__help">
+          When a region refuses the connection, the user's app tries the next-nearest region once, at the price of the
+          longer trip.
+        </p>
+      </div>
+    </>
   );
 }
 
@@ -423,4 +526,6 @@ const FIELDS: { [K in ComponentKind]: ComponentType<FieldsProps<K>> } = {
   queue: QueueFields,
   paymentProvider: PaymentProviderFields,
   blobStorage: BlobStorageFields,
+  cdn: CdnFields,
+  dns: DnsFields,
 };

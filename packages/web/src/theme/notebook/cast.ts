@@ -9,7 +9,7 @@
  * - Chad Visionary, the founder: a neon highlighter. His lines are the story's (`story.ts`); he never states a number.
  */
 import type { FailureReason, Grade } from '@five-nines/sim';
-import { formatAvailability, formatCount, formatMs, formatPercent, formatUsd } from '../../format.ts';
+import { formatAvailability, formatCount, formatDurationShort, formatMs, formatPercent, formatUsd } from '../../format.ts';
 import {
   NAPKIN_WIZARD_LEVELS,
   N_PLUS_ONE_MAX_AFTER_CRASH,
@@ -20,7 +20,7 @@ import { tierPercent } from '../../results/grading.ts';
 import type { BadgeCopy, CastRole, CastScript } from '../contract.ts';
 import type { DesignOption, DesignPart, DesignSketch, LevelStress, LockSituation, SavingsSituation, Strike, Verdict } from '../situations.ts';
 import { failoverLines, MENTOR_ESTIMATE, MENTOR_LADDER, mentorCallout, mentorLatency } from './hints.ts';
-import { COMPONENT_NAMES } from './names.ts';
+import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 
 const MEMBERS = {
   boss: { name: 'Ms. Tally', title: 'budget boss' },
@@ -52,6 +52,8 @@ function troublemakerTease(stress: LevelStress): string {
       return `heh. I'm timing every read. more than ${stress.limitSec === 1 ? '1 second' : `${stress.limitSec} seconds`} out of date and it counts as a failure.`;
     case 'spike':
       return `heh. ${roughly(stress.atSec)} in, I send ${formatCount(stress.peakRps)} req/s your way. all at once.`;
+    case 'regionOutage':
+      return `heh. ${roughly(stress.atSec)} in, I switch off your busiest region. the whole thing. lights out.`;
     case 'surge':
       return `heh. traffic climbs from ${formatCount(stress.fromRps)} to ${formatCount(stress.toRps)} req/s. hope you sized up.`;
   }
@@ -66,6 +68,8 @@ function troublemakerNote(strike: Strike): string {
       return `${MEMBERS.troublemaker.name} rebooted it: empty`;
     case 'hotKey':
       return `${MEMBERS.troublemaker.name}: ${strike.label} went viral`;
+    case 'regionOutage':
+      return `${MEMBERS.troublemaker.name} switched off ${REGION_NAMES[strike.region].place}`;
   }
 }
 
@@ -78,6 +82,8 @@ const SKETCH_NOUNS: Partial<Record<DesignPart['kind'], [string, string]>> = {
   shards: ['shard', 'shards'],
   queue: ['queue', 'queues'],
   blobStorage: ['bucket', 'buckets'],
+  cdn: ['CDN', 'CDNs'],
+  dns: ['DNS routing', 'DNS routing'],
 };
 
 const OPTION_WORDS: Record<DesignOption, string> = {
@@ -85,6 +91,7 @@ const OPTION_WORDS: Record<DesignOption, string> = {
   coalescing: 'coalescing',
   invalidates: 'invalidate on write',
   readYourWrites: 'read-your-writes',
+  regionRetries: 'retries in another region',
 };
 
 /** "6 medium servers (1 spare), load balancer + retries, medium database". */
@@ -98,7 +105,9 @@ function designSketch(sketch: DesignSketch): string {
     const size = part.size ? `${part.size} ` : '';
     const many = part.kind === 'appServer' || part.count > 1;
     let text = many ? `${part.count} ${size}${noun}` : `${size}${noun}`;
-    if (part.kind === 'appServer' && sketch.spare) text += ' (1 spare)';
+    if (part.region) text += ` in ${REGION_NAMES[part.region].place}`;
+    if (part.ttlSec !== null) text += ` (TTL ${formatDurationShort(part.ttlSec)})`;
+    if (part.kind === 'appServer' && sketch.spare && !part.region) text += ' (1 spare)';
     if (part.options.length > 0) text += ` (${part.options.map((option) => OPTION_WORDS[option]).join(', ')})`;
     words.push(text);
     if (part.kind === 'appServer' && sketch.balanced && !balancerSaid) {
@@ -107,6 +116,7 @@ function designSketch(sketch: DesignSketch): string {
     }
   }
   if (sketch.balanced && !balancerSaid) words.unshift(sketch.retries ? 'load balancer + retries' : 'load balancer');
+  if (sketch.spare && sketch.parts.some((part) => part.region)) words.push('room to lose a region');
   return words.join(', ');
 }
 
@@ -157,6 +167,10 @@ const MENTOR_HINTS: Record<FailureReason, string> = {
   queue_full: 'The queue ran out of room and turned orders away. Did it need more room, or faster draining?',
   deadline_missed:
     'Orders sat in the queue past the deadline. How fast must the workers drain it to clear the spike in time?',
+  region_down:
+    'A whole region went dark, and its users kept knocking on the door. What tells them to go somewhere else, and how soon?',
+  throttled:
+    'The bucket said "slow down": it serves only so many GETs a second. What could answer the popular files before they reach it?',
 };
 
 /** Ms. Tally on the money left over. Fails get a grudging "at least". */
@@ -180,7 +194,7 @@ const BADGES: Record<BadgeId, BadgeCopy> = {
   },
   nPlusOne: {
     name: 'N+1',
-    how: `Pass a page through a crash, with the surviving servers never over ${formatPercent(N_PLUS_ONE_MAX_AFTER_CRASH)} busy.`,
+    how: `Pass a page through a crash or a region outage, with the surviving servers never over ${formatPercent(N_PLUS_ONE_MAX_AFTER_CRASH)} busy.`,
     role: 'troublemaker',
     line: 'hmph. I pulled the plug and nobody even broke a sweat.',
   },
@@ -227,6 +241,7 @@ export const NOTEBOOK_SCRIPT: CastScript = {
   troublemakerCrash: (nodeId, instance) => `${MEMBERS.troublemaker.name} pulls the plug on ${nodeId} instance ${instance + 1}`,
   troublemakerCacheRestart: (nodeId) => `${MEMBERS.troublemaker.name} reboots ${nodeId}`,
   troublemakerHotKey: (label) => `${MEMBERS.troublemaker.name} makes ${label} go viral`,
+  troublemakerRegionOutage: (region) => `${MEMBERS.troublemaker.name} switches off ${region} (${REGION_NAMES[region].place})`,
   mentorHints: MENTOR_HINTS,
   mentorSignOff: "Mistakes rub out. That's what I'm for.",
   mentorWelcome: 'Rule one, kid: every box you draw can break. Plan for it.',

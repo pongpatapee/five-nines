@@ -11,14 +11,19 @@ import {
   CACHE,
   CACHE_SIZES,
   cacheCapacityKeys,
+  CDN,
   COMFORTABLE_UTILIZATION,
   DATABASE_SIZES,
+  DNS,
+  edgeMissMs,
   HEALTH_CHECK,
   HOT_UTILIZATION,
   LOAD_BALANCER,
   QUEUE,
+  REGION_RTT_MS,
   REPLICATION,
   SHARDING,
+  USER_RTT_MS,
   ZipfKeys,
   type ComponentKind,
 } from '@five-nines/sim';
@@ -177,15 +182,53 @@ function componentCopy(kind: ComponentKind): ComponentCopy {
       };
     case 'blobStorage': {
       const { readsPerSecPerPrefix, firstByteMs } = BLOB_STORAGE;
-      const reads = 20_000;
-      const prefixes = Math.ceil(reads / readsPerSecPerPrefix);
+      const gets = 7_200;
+      const far = USER_RTT_MS + REGION_RTT_MS['ap-southeast-1']['us-east-1'] + firstByteMs;
       return {
-        does: 'Keeps files and other blobs (images, uploads, backups) by key, as many as you like.',
-        capacity: `Nothing to size or count. Each key prefix (the path before the file name) serves about ${n(readsPerSecPerPrefix)} reads a second, and more prefixes spread the load further. The first byte of an object takes about ${firstByteMs} ms. You pay for what you store and for every read and write.`,
-        example: [`${n(reads)} image reads a second: ${n(reads)} ÷ ${n(readsPerSecPerPrefix)} = ${fig(reads / readsPerSecPerPrefix)}, so keys spread over at least ${prefixes} prefixes.`],
+        does: 'Keeps files and other blobs (videos, images, uploads, backups) by key, as many as you like, in one region.',
+        capacity: `Nothing to size or count. Its key prefix (the path before the file name) serves about ${n(readsPerSecPerPrefix)} GETs a second and refuses the rest. The first byte of an object takes about ${firstByteMs} ms once a request arrives. You pay for what you store and for every GET.`,
+        example: [
+          `${n(gets)} video GETs a second: ${n(gets - readsPerSecPerPrefix)} a second refused.`,
+          `A viewer in Singapore fetching from N. Virginia: ${USER_RTT_MS} + ${REGION_RTT_MS['ap-southeast-1']['us-east-1']} + ${firstByteMs} = ${far} ms.`,
+        ],
         gotchas: [
           `Slower than a cache: about ${firstByteMs} ms to the first byte, against well under a millisecond from memory.`,
-          "Every key under one prefix shares that prefix's limit, so a hot folder slows down while the rest idles.",
+          'It lives in one region. Users far away pay the trip there and back on every GET.',
+          "In real S3 every prefix has its own limit, and spreading keys over more prefixes raises it. Here every object shares one.",
+        ],
+      };
+    }
+    case 'cdn': {
+      const hitMs = CDN.edgeRttMs + CDN.edgeServeMs;
+      const [rps, hitRate] = [7_200, 0.95];
+      return {
+        does: 'Copies of your files in edge locations near every user. An edge answers what it holds and fetches the rest from the bucket.',
+        capacity: `No size to pick: the edges scale with the traffic. A hit answers in about ${hitMs} ms, near any user. A miss pays the trip to the bucket like a direct GET, then the edge keeps the copy for the TTL. Each part of the world has its own edges, so each warms up on its own. You pay per request.`,
+        example: [
+          `${n(rps)} video requests a second at a ${pct(hitRate)} hit rate: ${n(rps * (1 - hitRate))} a second reach the bucket.`,
+          `From Singapore, with the bucket in N. Virginia: a hit takes ${hitMs} ms; a miss takes ${edgeMissMs('ap-southeast-1', 'us-east-1')} ms, a direct GET's trip and then some.`,
+        ],
+        gotchas: [
+          'A short TTL throws away copies before the next viewer asks, and every miss crosses the ocean.',
+          'The edges start empty. The first minute or so, until the popular files are cached, is the slowest.',
+          'It only helps what can be cached: files every user sees the same. The rest still needs servers.',
+        ],
+      };
+    }
+    case 'dns': {
+      const detect = (sec: number) => sec * DNS.failureThreshold;
+      const [slow, fast] = DNS.healthCheckIntervalsSec.slice().sort((a, b) => b - a) as [number, number];
+      return {
+        does: 'Answers "where is the site?" for every user, with the nearest region still in rotation.',
+        capacity: `It health-checks each region. After ${DNS.failureThreshold} failed checks in a row it takes the region out, and after ${DNS.recoveryThreshold} good ones it puts it back. With retries on, a user's app that is refused by a dark region tries the next-nearest one once.`,
+        example: [
+          `${slow} s checks notice a dark region after at most ${detect(slow)} s; ${fast} s checks, ${detect(fast)} s.`,
+          `Until then, without retries, every request from that region's users fails.`,
+        ],
+        gotchas: [
+          'It moves users, not capacity: the region they move to must have room for them.',
+          'A retry pays the trip to the dark region and then to the next one, so it is slower, but it is not a failure.',
+          "Shorter checks cost more, and still can't close the gap: only retries can.",
         ],
       };
     }
@@ -247,6 +290,14 @@ function conceptCopy(id: ConceptId): ConceptCopy {
         name: 'The error budget',
         what: 'The failures a grade allows, counted in requests: all requests × (1 − the target). Every failure spends some, and once it is spent, the grade is gone.',
         example: `${n(rps)} req/s for ${sec} s is ${n(total)} requests; a pass allows ${formatPercent(1 - AVAILABILITY_TIERS.pass, 1)}: ${n(budget)}. Lose 1 of ${servers} servers with no retries and ${n(rps / servers)} requests a second fail: the budget is gone in under a second.`,
+      };
+    }
+    case 'distance': {
+      const rtt = REGION_RTT_MS['eu-west-1']['us-east-1'];
+      return {
+        name: 'Distance',
+        what: `Every request travels to a machine and back before anything is computed, and light in fibre takes its time. A user near a region reaches it in about ${USER_RTT_MS} ms; a farther region adds the trip between the two. No size or count shortens it: only a machine closer to the user does.`,
+        example: `A user in Europe: ${USER_RTT_MS} ms to Ireland, ${USER_RTT_MS} + ${rtt} = ${USER_RTT_MS + rtt} ms to N. Virginia. To Singapore from N. Virginia, ${USER_RTT_MS + REGION_RTT_MS['ap-southeast-1']['us-east-1']} ms.`,
       };
     }
   }

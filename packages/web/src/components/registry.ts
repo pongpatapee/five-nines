@@ -12,7 +12,10 @@ import {
   BLOB_STORAGE,
   CACHE,
   CACHE_SIZES,
+  CDN,
+  CDN_TTLS,
   DATABASE_SIZES,
+  DNS,
   LOAD_BALANCER,
   PAYMENT_PROVIDER,
   QUEUE,
@@ -23,6 +26,7 @@ import {
   type ComponentKind,
   type Level,
   type NodeSpec,
+  type RegionId,
 } from '@five-nines/sim';
 import { formatCompact, formatDurationShort, formatMs, formatUsd, formatUsdCents, formatUsdPerMonth } from '../format.ts';
 
@@ -69,8 +73,8 @@ export const COMPONENTS: Registry = {
     idPrefix: 'app',
     hint: 'Runs your code. Choose a size and how many instances.',
     priceLabel: `from ${formatUsd(APP_SERVER_SIZES.small.usdPerMonth)}/mo`,
-    create: (id) => ({ id, kind: 'appServer', size: 'small', instances: 1 }),
-    summary: (spec) => `${spec.size} × ${spec.instances} · ${APP_SERVER_SIZES[spec.size].vcpu * spec.instances} vCPU`,
+    create: (id, level) => ({ id, kind: 'appServer', size: 'small', instances: 1, ...placed(level) }),
+    summary: (spec) => withRegion(`${spec.size} × ${spec.instances} · ${APP_SERVER_SIZES[spec.size].vcpu * spec.instances} vCPU`, spec),
     copies: (spec) => spec.instances,
     follows: ['loadBalancer'],
     reference: {
@@ -87,8 +91,8 @@ export const COMPONENTS: Registry = {
     idPrefix: 'lb',
     hint: 'Spreads requests across app server instances.',
     priceLabel: `${formatUsd(LOAD_BALANCER.usdPerMonth)}/mo`,
-    create: (id) => ({ id, kind: 'loadBalancer', healthCheckIntervalSec: 30, retryOnConnectFailure: false }),
-    summary: (spec) => `checks ${spec.healthCheckIntervalSec}s · retries ${spec.retryOnConnectFailure ? 'on' : 'off'}`,
+    create: (id, level) => ({ id, kind: 'loadBalancer', healthCheckIntervalSec: 30, retryOnConnectFailure: false, ...placed(level) }),
+    summary: (spec) => withRegion(`checks ${spec.healthCheckIntervalSec}s · retries ${spec.retryOnConnectFailure ? 'on' : 'off'}`, spec),
     copies: () => 1,
     follows: [],
     reference: {
@@ -222,12 +226,13 @@ export const COMPONENTS: Registry = {
 
   blobStorage: {
     idPrefix: 'bucket',
-    hint: 'Keeps files and other blobs by key, as many as you like. Billed by what you store and fetch.',
+    hint: 'Holds the video and images by key. Serves each in its first-byte time, up to a limit a second.',
     priceLabel: 'pay per use',
-    create: (id) => ({ id, kind: 'blobStorage' }),
-    summary: () => `${formatCompact(BLOB_STORAGE.readsPerSecPerPrefix)} reads/s per prefix · ${formatMs(BLOB_STORAGE.firstByteMs)}`,
+    create: (id, level) => ({ id, kind: 'blobStorage', ...placed(level) }),
+    summary: (spec) =>
+      withRegion(`${formatCompact(BLOB_STORAGE.readsPerSecPerPrefix)} GETs/s · ${formatMs(BLOB_STORAGE.firstByteMs)}`, spec),
     copies: () => 1,
-    follows: ['appServer'],
+    follows: ['cdn'],
     reference: {
       per: null,
       rows: [
@@ -237,7 +242,55 @@ export const COMPONENTS: Registry = {
       ],
     },
   },
+
+  cdn: {
+    idPrefix: 'cdn',
+    hint: 'Keeps copies of the media at edges near every user. A miss is fetched from the bucket.',
+    priceLabel: 'pay per use',
+    create: (id) => ({ id, kind: 'cdn', ttlSec: CDN_TTLS[0] }),
+    summary: (spec) => `edges everywhere · TTL ${formatDurationShort(spec.ttlSec)}`,
+    copies: () => 1,
+    follows: [],
+    reference: {
+      per: null,
+      rows: [
+        ['hit', `${formatMs(CDN.edgeRttMs + CDN.edgeServeMs)} from any user`, `${formatUsd(CDN.usdPerMillionRequests)} per million`],
+        ['edge cache', `${formatCompact(CDN.edgeCacheGb)} GB per area`, ''],
+      ],
+    },
+  },
+
+  dns: {
+    idPrefix: 'dns',
+    hint: "Sends each user to the nearest region that passes its health checks.",
+    priceLabel: `${formatUsd(DNS.usdPerMonth)}/mo + checks`,
+    create: (id) => ({ id, kind: 'dns', healthCheckIntervalSec: 30, retryOtherRegion: false }),
+    summary: (spec) => `nearest region · checks ${spec.healthCheckIntervalSec}s · retries ${spec.retryOtherRegion ? 'on' : 'off'}`,
+    copies: () => 1,
+    follows: [],
+    reference: {
+      per: null,
+      rows: [
+        ['zone', 'routes by latency', formatUsdPerMonth(DNS.usdPerMonth)],
+        ['health check', 'per region', `${formatUsdPerMonth(DNS.usdPerHealthCheck)} (×2 at 10 s)`],
+      ],
+    },
+  },
 };
+
+/**
+ * Where a new machine goes: the level's home region, written on the spec when the level offers more than one, so the
+ * inspector and the canvas always say which. Nothing in a level that runs in one place.
+ */
+function placed(level: Level | undefined): { region?: RegionId } {
+  const offered = level?.workload.regions?.offered;
+  return offered && offered.length > 1 ? { region: offered[0]! } : {};
+}
+
+/** A summary with the node's region after it, when it names one. */
+function withRegion(summary: string, spec: { region?: RegionId }): string {
+  return spec.region ? `${summary} · ${spec.region}` : summary;
+}
 
 /** "100 charges/s per worker" for a level's provider latency. */
 export function workerRateLabel(level: Level): string | null {

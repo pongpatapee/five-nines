@@ -201,4 +201,6 @@ const SPEC_NOUNS: Record<keyof typeof COMPONENT_LABELS, string[]> = {
   queue: ['queue'],
   paymentProvider: ['provider'],
   blobStorage: ['storage', 'bucket'],
+  cdn: ['CDN', 'edge'],
+  dns: ['DNS', 'region'],
 };

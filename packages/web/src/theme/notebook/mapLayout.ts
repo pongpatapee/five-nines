@@ -38,9 +38,13 @@ export const LEVEL_SLOTS: readonly XYPoint[] = [
   { x: 450, y: 420 },
   { x: 290, y: 370 },
   { x: 120, y: 430 },
+  { x: 205, y: 615 },
+  { x: 345, y: 668 },
+  { x: 485, y: 615 },
+  { x: 625, y: 655 },
 ];
 
-/** `TRAIL_SEGMENTS[i]` runs from level slot i to slot i + 1; the last one continues into the planned chapters. */
+/** `TRAIL_SEGMENTS[i]` runs from level slot i to slot i + 1; the last one continues to the finale. */
 export const TRAIL_SEGMENTS: readonly string[] = [
   'M80,160 C130,120 170,100 220,110',
   'M220,110 C290,120 300,170 360,175',
@@ -52,13 +56,15 @@ export const TRAIL_SEGMENTS: readonly string[] = [
   'M610,360 C550,360 510,420 450,420',
   'M450,420 C380,420 350,370 290,370',
   'M290,370 C210,370 140,380 120,430',
-  'M120,430 C100,530 180,595 260,595 C330,595 350,650 420,650 C470,650 490,610 530,610 C580,610 600,640 640,640',
+  'M120,430 C100,530 150,610 205,615',
+  'M205,615 C270,620 285,668 345,668',
+  'M345,668 C405,668 425,615 485,615',
+  'M485,615 C545,615 565,655 625,655',
+  'M625,655 C680,655 700,600 730,600',
 ];
 
 /** Placeholder pages for the planned chapters, in order: where the "coming soon" note and the locked pages go. */
-export const PLANNED_CHAPTER_PAGES: readonly { note: XYPoint; pages: readonly XYPoint[] }[] = [
-  { note: { x: 298, y: 578 }, pages: [{ x: 260, y: 595 }, { x: 420, y: 650 }, { x: 530, y: 610 }] },
-];
+export const PLANNED_CHAPTER_PAGES: readonly { note: XYPoint; pages: readonly XYPoint[] }[] = [];
 
 /** The finale page at the end of the trail (locked). */
-export const FINALE_SLOT: XYPoint = { x: 640, y: 640 };
+export const FINALE_SLOT: XYPoint = { x: 785, y: 600 };
