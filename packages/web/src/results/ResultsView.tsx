@@ -1,7 +1,7 @@
 import { CHAPTERS, LEVELS, type Design, type Level } from '@five-nines/sim';
 import { useMemo } from 'react';
 import type { GradedEvaluation } from '../engine/index.ts';
-import { useReducedMotion } from '../playback/useReducedMotion.ts';
+import { useReducedMotion } from '../useReducedMotion.ts';
 import { GuideLink } from '../guide/FieldGuideProvider.tsx';
 import { cast, designComparison, failoverSituation, failureStory, GradeCard, savingsSituation, story, type RewardView } from '../theme/index.ts';
 import type { Hints } from '../screens/useHints.ts';

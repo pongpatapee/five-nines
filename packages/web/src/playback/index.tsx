@@ -19,7 +19,7 @@ import { focusViewport } from './focus.ts';
 import { incidentAtFreeze } from './incident.ts';
 import { prepareSeries } from './series.ts';
 import { TimelineStrip } from './TimelineStrip.tsx';
-import { useReducedMotion } from './useReducedMotion.ts';
+import { useReducedMotion } from '../useReducedMotion.ts';
 import { BudgetMeter, cast, failoverSituation, PostmortemCard, recentStrikes } from '../theme/index.ts';
 import { playCue } from '../audio/sfx.ts';
 import { strikesPlayed } from './juice.ts';

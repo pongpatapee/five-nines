@@ -50,17 +50,43 @@ export interface CanvasHandle {
   /** Smoothly centres the view on a node, optionally zooming. Resolves when the animation ends. */
   focusNode(id: string, options?: { zoom?: number; durationMs?: number }): Promise<void>;
   /** Fits every node in view, anchored left when the design is narrower than the canvas (`leftAnchoredViewport`). */
-  fitView(options?: { durationMs?: number; padding?: number; insetTop?: number }): Promise<void>;
+  fitView(options?: FitViewOptions): Promise<void>;
   /** Smoothly moves to the given pan and zoom. */
   setViewport(viewport: Viewport, options?: { durationMs?: number }): Promise<void>;
 }
 
+export interface FitViewOptions {
+  durationMs?: number;
+  /** A share of the canvas kept clear on each side. Default 0.2. */
+  padding?: number;
+  /** A band at the top of the canvas covered by floating controls: the design is fitted below it. */
+  insetTop?: number;
+  /** What to fit, in flow coordinates. Default: every node's box where it is now. */
+  bounds?: Rect;
+}
+
+/**
+ * The handle plus what only `DesignCanvas` uses: keeping a fitted view fitted while the nodes move apart during a run.
+ */
+export interface InternalCanvasHandle extends CanvasHandle {
+  /**
+   * Fits `bounds` (flow coordinates) the way the last `fitView` did, if the view still shows that fit: nothing since
+   * (a pan or zoom by the player, `setViewport`, `focusNode`) has moved it. Otherwise does nothing, so a view
+   * someone chose is never undone.
+   */
+  refit(bounds: Rect, durationMs: number): void;
+  /** The player panned or zoomed: the view no longer follows the fit. */
+  viewMovedByPlayer(): void;
+}
+
 /** Builds the handle for the React Flow instance in context. Internal to `DesignCanvas`. */
-export function useCreateCanvasHandle(registry: EdgeGeometryRegistry): CanvasHandle {
+export function useCreateCanvasHandle(registry: EdgeGeometryRegistry): InternalCanvasHandle {
   const flow = useReactFlow();
   const store = useStoreApi();
 
-  return useMemo<CanvasHandle>(() => {
+  return useMemo<InternalCanvasHandle>(() => {
+    /** The options of the fit the view shows, or null once something else has moved it. */
+    let fitted: FitViewOptions | null = null;
     const viewport = (): Viewport => {
       const [x, y, zoom] = store.getState().transform;
       return { x, y, zoom };
@@ -71,6 +97,22 @@ export function useCreateCanvasHandle(registry: EdgeGeometryRegistry): CanvasHan
       const height = node?.measured.height;
       if (!node || width === undefined || height === undefined) return null;
       return { ...node.internals.positionAbsolute, width, height };
+    };
+
+    const fitBounds = async (bounds: Rect, options: FitViewOptions): Promise<void> => {
+      const { width, height } = store.getState();
+      if (width === 0 || height === 0) return;
+      const next = leftAnchoredViewport(
+        bounds,
+        { width, height },
+        {
+          padding: options.padding ?? 0.2,
+          minZoom: store.getState().minZoom,
+          maxZoom: FIT_MAX_ZOOM,
+          insetTop: options.insetTop ?? 0,
+        },
+      );
+      await flow.setViewport(next, { duration: options.durationMs ?? 300 });
     };
 
     return {
@@ -104,28 +146,27 @@ export function useCreateCanvasHandle(registry: EdgeGeometryRegistry): CanvasHan
       async focusNode(id, options = {}) {
         const rect = nodeRect(id);
         if (!rect) return;
+        fitted = null;
         await flow.setCenter(rect.x + rect.width / 2, rect.y + rect.height / 2, {
           zoom: options.zoom ?? viewport().zoom,
           duration: options.durationMs ?? 600,
         });
       },
       async fitView(options = {}) {
-        const { width, height } = store.getState();
+        const { bounds, ...rest } = options;
         const nodes = flow.getNodes();
-        if (nodes.length === 0 || width === 0 || height === 0) return;
-        const next = leftAnchoredViewport(
-          flow.getNodesBounds(nodes),
-          { width, height },
-          {
-            padding: options.padding ?? 0.2,
-            minZoom: store.getState().minZoom,
-            maxZoom: FIT_MAX_ZOOM,
-            insetTop: options.insetTop ?? 0,
-          },
-        );
-        await flow.setViewport(next, { duration: options.durationMs ?? 300 });
+        if (!bounds && nodes.length === 0) return;
+        fitted = rest;
+        await fitBounds(bounds ?? flow.getNodesBounds(nodes), rest);
+      },
+      refit(bounds, durationMs) {
+        if (fitted) void fitBounds(bounds, { ...fitted, durationMs });
+      },
+      viewMovedByPlayer() {
+        fitted = null;
       },
       async setViewport(next, options = {}) {
+        fitted = null;
         await flow.setViewport(next, { duration: options.durationMs ?? 300 });
       },
     };

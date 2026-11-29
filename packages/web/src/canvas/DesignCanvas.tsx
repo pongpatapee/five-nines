@@ -15,6 +15,7 @@ import {
   useNodesInitialized,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useReducedMotion } from '../useReducedMotion.ts';
 import { acceptsConnection, classifyTargets, type ConnectionDrag, type ConnectionRule } from './connecting.ts';
 import { CanvasHandleContext, DecorationsContext, EdgeRegistryContext, type EdgeGeometryRegistry } from './context.ts';
 import { FlowEdge } from './FlowEdge.tsx';
@@ -30,6 +31,7 @@ import {
 import { useCreateCanvasHandle, type CanvasHandle } from './handle.ts';
 import { NODE_TYPES } from './nodes/index.ts';
 import type { CanvasSelection, DeleteRequest, Draft, LiveFrame, NodeMark, XY } from './types.ts';
+import { useSeparatedDraft } from './useSeparatedDraft.ts';
 
 const edgeTypes: EdgeTypes = { flow: FlowEdge };
 const EDGE_MARKER = { type: MarkerType.ArrowClosed, width: 14, height: 14, color: 'var(--edge-color)' } as const;
@@ -40,13 +42,18 @@ const DELETE_KEYS = ['Backspace', 'Delete'];
 const GRID_MINOR = 24;
 /** How far out the player can zoom. */
 export const MIN_ZOOM = 0.25;
+/** How long nodes take to glide apart when a run's live rows make them taller. */
+const SEPARATE_MS = 450;
 
 export interface DesignCanvasProps {
   /** The design and positions to render. The canvas never mutates it; edits come back through the callbacks. */
   draft: Draft;
   /**
-   * `readOnly`: pan and zoom only (playback, results, reference solutions).
-   * `editable`: also select, drag, connect and delete (Delete/Backspace). Clients can't be deleted.
+   * `readOnly`: pan and zoom only (playback, results, reference solutions). Nodes are shown moved apart where their
+   * drawings would overlap (`separateLayout`), since a run's live rows make them taller than the layout allows for;
+   * the view keeps the spread-out design fitted until someone pans, zooms or focuses it. `draft.layout` is untouched.
+   * `editable`: also select, drag, connect and delete (Delete/Backspace). Clients can't be deleted. Nodes are shown
+   * exactly where the layout puts them.
    */
   mode: 'readOnly' | 'editable';
   /** Live stats for the current playback instant. Nodes show utilization, queues, rotation and failing glow. */
@@ -144,16 +151,6 @@ function DesignCanvasInner({
   const [registry] = useState<EdgeGeometryRegistry>(() => new Map());
   const handle = useCreateCanvasHandle(registry);
 
-  // The first view: once the nodes are measured, the design sits at the left with room to build towards the right,
-  // rather than React Flow's centred fit view. Only once, so the player's own panning is never undone.
-  const nodesInitialized = useNodesInitialized();
-  const framed = useRef(false);
-  useEffect(() => {
-    if (!nodesInitialized || framed.current) return;
-    framed.current = true;
-    void handle.fitView({ durationMs: 0, padding: 0.15, insetTop: reserveTop });
-  }, [nodesInitialized, handle, reserveTop]);
-
   // Selection: controlled when the parent passes `selection`, otherwise tracked here.
   const [ownSelection, setOwnSelection] = useState<CanvasSelection | null>(null);
   const selection = editable ? (controlledSelection !== undefined ? controlledSelection : ownSelection) : null;
@@ -172,7 +169,36 @@ function DesignCanvasInner({
   // React Flow re-measures nodes that come without `measured`, so keep what it reported.
   const [measured, setMeasured] = useState<Record<string, Dimensions>>({});
 
-  const nodes = useMemo(() => draftToFlowNodes(draft, { selection, measured }), [draft, selection, measured]);
+  // Read-only canvases show the nodes moved apart where they would overlap (a run's live rows make them taller).
+  const reducedMotion = useReducedMotion();
+  const { draft: shown, fitBounds } = useSeparatedDraft(draft, {
+    enabled: !editable,
+    measured,
+    handle,
+    durationMs: reducedMotion ? 0 : SEPARATE_MS,
+  });
+
+  // The first view: once the nodes are measured, the design sits at the left with room to build towards the right,
+  // rather than React Flow's centred fit view. Only once, so the player's own panning is never undone.
+  const nodesInitialized = useNodesInitialized();
+  const framed = useRef(false);
+  useEffect(() => {
+    if (!nodesInitialized || framed.current) return;
+    framed.current = true;
+    void handle.fitView({ durationMs: 0, padding: 0.15, insetTop: reserveTop, ...(fitBounds ? { bounds: fitBounds } : {}) });
+    // Not on `fitBounds`: once framed, later bounds are the refit's job (below), which respects a view someone moved.
+  }, [nodesInitialized, handle, reserveTop]);
+
+  // As nodes move apart (or grow), a view still showing the fit is fitted again, gliding with them.
+  const boundsKey = fitBounds ? [fitBounds.x, fitBounds.y, fitBounds.width, fitBounds.height].map(Math.round).join() : '';
+  const fittedKey = useRef(boundsKey);
+  useEffect(() => {
+    if (!fitBounds || !framed.current || fittedKey.current === boundsKey) return;
+    fittedKey.current = boundsKey;
+    handle.refit(fitBounds, reducedMotion ? 0 : SEPARATE_MS);
+  }, [boundsKey, fitBounds, handle, reducedMotion]);
+
+  const nodes = useMemo(() => draftToFlowNodes(shown, { selection, measured }), [shown, selection, measured]);
   const edges = useMemo(
     () => draftToFlowEdges(draft, { selection }).map((edge) => ({ ...edge, markerEnd: EDGE_MARKER })),
     [draft, selection],
@@ -257,6 +283,11 @@ function DesignCanvasInner({
     [onPaneClick, handle],
   );
 
+  // A pan or zoom by the player (not a programmatic move, which has no event) stops the view following the fit.
+  const handleMoveStart = useCallback((event: unknown) => {
+    if (event) handle.viewMovedByPlayer();
+  }, [handle]);
+
   useEffect(() => {
     onReady?.(handle);
   }, [handle, onReady]);
@@ -286,6 +317,7 @@ function DesignCanvasInner({
             onConnect={handleConnect}
             onDelete={handleDelete}
             onPaneClick={onPaneClick ? handlePaneClick : undefined}
+            onMoveStart={handleMoveStart}
             isValidConnection={isValidConnection}
             nodesDraggable={editable}
             nodesConnectable={editable}
