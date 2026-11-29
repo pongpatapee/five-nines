@@ -285,6 +285,7 @@ function LevelPage({ level, replayBriefing }: Required<LevelScreenProps>) {
                 onViewChange={handleViewChange}
                 onBackToEditor={handleEdit}
                 onReplay={handleReplay}
+                onReplayBriefing={() => setBriefingOpen(true)}
                 onNextLevel={handleNextLevel}
                 hints={hints}
                 onShowSolution={showSolution}

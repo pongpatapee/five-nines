@@ -169,7 +169,8 @@
 }
 
 .cutscene__req .hand-box {
-  align-self: center;
+  align-self: start;
+  margin-top: 3px;
   color: var(--ink);
 }
 
@@ -271,8 +272,16 @@
     padding-inline: var(--space-4);
   }
 
+  /* The dots get a row of their own above Back and Next, so the three never crowd each other. */
   .cutscene__controls {
+    grid-template-columns: auto auto;
+    justify-content: space-between;
     padding-inline: var(--space-4);
+  }
+
+  .cutscene__progress {
+    grid-column: 1 / -1;
+    grid-row: 1;
   }
 
   .cutscene__heading {

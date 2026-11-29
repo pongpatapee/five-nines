@@ -570,6 +570,8 @@ export interface GradeCardProps {
   failover: FailoverSituation | null;
   onBackToEditor(): void;
   onReplay(): void;
+  /** Plays the level's briefing cutscene again, over the result. */
+  onReplayBriefing(): void;
   /** The solution page (behind a confirm while it costs something). */
   onShowDebrief(): void;
   /** Its button: "Show me the solution" before the level is passed. */
