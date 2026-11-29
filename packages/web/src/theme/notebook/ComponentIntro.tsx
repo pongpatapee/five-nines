@@ -80,9 +80,7 @@ const LABELS = { what: 'What it is', wiring: "How it's wired", use: 'In the game
 
 export const BUILD_SCRIPT: BuildScript = {
   toolbar: 'Components',
-  place: 'Pick a component in the bar above, then click the canvas to place it.',
   connect: `Now connect: drag from ${N('clients')}' right edge to your component's left edge.`,
-  armed: (kind) => `Click the canvas to place the ${N(kind)}. Esc cancels.`,
   addToCanvas: 'Add to canvas',
   checks: 'Checks',
   checksSummary: (errors, warnings) => {

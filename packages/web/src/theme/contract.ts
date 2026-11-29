@@ -519,18 +519,14 @@ export interface ComponentIntroProps {
 }
 
 /**
- * The words around building (docs/design.md, "Build"): the floating component bar, the hints on the canvas that teach
- * a new player to place and connect, and the side panel's controls.
+ * The words around building (docs/design.md, "Build"): the floating component bar, page 1's hint on the canvas that
+ * teaches drawing a line, and the side panel's controls.
  */
 export interface BuildScript {
   /** The component bar's accessible name. */
   toolbar: string;
-  /** On an empty canvas, under the bar: how to place the first component. */
-  place: string;
-  /** Once something is placed but nothing is connected: how to draw a line. */
+  /** On page 1, once something is placed but nothing is connected: how to draw a line. */
   connect: string;
-  /** While a kind is picked: "Click the canvas to place the ALB. Esc cancels." */
-  armed(kind: ComponentKind): string;
   /** The side panel's button that places the picked kind where it fits in the flow (the keyboard way in). */
   addToCanvas: string;
   /** The panel's heading over the design checks when nothing is selected. */

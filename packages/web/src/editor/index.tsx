@@ -29,6 +29,7 @@ import {
 import { useEscape } from '../screens/escape.ts';
 import { build } from '../theme/index.ts';
 import { isTypingTarget, PALETTE_DRAG_TYPE } from './config.ts';
+import { showsConnectHint } from './hint.ts';
 import { Inspector } from './Inspector.tsx';
 import { IssueList } from './IssueList.tsx';
 import { issueMarks, runBlocker, sortIssues } from './issues.ts';
@@ -224,14 +225,8 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
     setArmed(null);
   };
 
-  // What the canvas says to a new player: how to place, then how to connect; while a kind is picked, how to put it.
-  const hint = armed
-    ? build.armed(armed)
-    : draft.design.nodes.length === 0
-      ? build.place
-      : draft.design.edges.length === 0
-        ? build.connect
-        : null;
+  // Page 1's one hint on the canvas: how to draw the first line.
+  const connectHint = showsConnectHint(level.id, draft.design);
   const errorCount = issues.filter((issue) => issue.severity === 'error').length;
 
   // R runs the design, unless the player is typing.
@@ -276,9 +271,9 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
         />
         <div className="canvas-top" ref={canvasTopRef}>
           <ComponentToolbar components={level.components} armed={armed} onArm={arm} onHover={setHoveredKind} />
-          {hint && (
-            <p className="canvas-hint" role="status" data-stage={armed ? 'armed' : draft.design.nodes.length === 0 ? 'place' : 'connect'}>
-              {hint}
+          {connectHint && (
+            <p className="canvas-hint" role="status">
+              {build.connect}
             </p>
           )}
         </div>

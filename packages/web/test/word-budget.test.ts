@@ -258,10 +258,8 @@ describe("the introduction cards' word budget", () => {
   });
 });
 
-describe("the canvas hints' word budget", () => {
-  it('teaches placing and connecting in one short line each', () => {
-    for (const line of [build.place, build.connect, ...ComponentKindSchema.options.map((kind) => build.armed(kind))]) {
-      expect(words(line), line).toBeLessThanOrEqual(15);
-    }
+describe("the canvas hint's word budget", () => {
+  it('teaches drawing a line in one short line', () => {
+    expect(words(build.connect), build.connect).toBeLessThanOrEqual(15);
   });
 });
