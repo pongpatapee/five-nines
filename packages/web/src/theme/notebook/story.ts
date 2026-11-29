@@ -304,7 +304,7 @@ export const TITLE_PAGE = {
   /** A credit, as on a poster: "Starring" small, the company large. */
   starring: 'Starring',
   /** The founder's one line. A pun on the title, and no number: "five nines" is the game's name, not a figure. */
-  hype: "I don't want five nines. I want all the nines.",
+  hype: "Five nines. No idea what it means. Hoodies are ordered.",
   start: 'Start your first day',
   continueAs: (title: string) => `Continue as ${title}`,
   contents: 'Contents',
