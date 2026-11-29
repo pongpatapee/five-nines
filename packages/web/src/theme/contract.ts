@@ -644,9 +644,18 @@ export interface CampaignMapProps {
 export interface CareerRung {
   title: string;
   state: 'earned' | 'current' | 'ahead';
+  /** The page whose pass earns it, or null for the title everyone starts with. */
+  earnedBy: { levelTitle: string; levelNumber: number } | null;
 }
 
-/** The ID card on the contents page: the player's rank, the ladder, what earns the next promotion, nines and badges. */
+/** What opens over the column below the staff ID: the whole career ladder, or the badges and how to earn each. */
+export type ProfileCardPanel = 'ladder' | 'badges';
+
+/**
+ * The ID card on the contents page, kept compact: the player's rank and only the next one up, what earns it, nines and
+ * badges. The whole ladder and the badge list open in a panel over the column below it. The screen owns the panel's
+ * behaviour (Esc, a click outside, focus); the theme draws it.
+ */
 export interface ProfileCardProps {
   /** Every title, first rung first: the starting title, then each written chapter's promotion. One is current. */
   ladder: readonly CareerRung[];
@@ -668,6 +677,12 @@ export interface ProfileCardProps {
   badges: EarnedBadges;
   /** "p.3 Pull the Plug", for where a badge was earned. */
   levelLabel(levelId: string): string;
+  /** The panel open below the card, or null. */
+  panel: ProfileCardPanel | null;
+  /** Open a panel, or close it (null). */
+  onPanel(panel: ProfileCardPanel | null): void;
+  /** The open panel's heading, which the screen focuses when it opens. */
+  panelHeadingRef?: Ref<HTMLHeadingElement>;
 }
 
 /** What the grade card shows of a run's payout, as the reveal has got to so far. */

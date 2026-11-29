@@ -1,13 +1,13 @@
 /**
  * The contents page: picking a page on the map (selection, not entry), the page selected on load, and the staff ID's
- * career ladder and next promotion, derived from best grades alone.
+ * next promotion and career ladder, derived from best grades alone, and the selected page's card.
  */
 import { CHAPTERS, LEVELS, type Grade } from '@five-nines/sim';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { campaignState, career, defaultSelection, nextChapterTarget } from '../src/screens/campaign.ts';
-import { story, theme } from '../src/theme/index.ts';
+import { story, theme, troublemakerTease } from '../src/theme/index.ts';
 import { stopKeyAction } from '../src/theme/notebook/CampaignMap.tsx';
 import { PROFILE_CARD } from '../src/theme/notebook/story.ts';
 
@@ -128,34 +128,81 @@ describe('the career ladder', () => {
 });
 
 describe('the staff ID card', () => {
-  const render = (best: Record<string, Grade>, onSelectNext = () => {}) => {
+  const render = (best: Record<string, Grade>, panel: 'ladder' | 'badges' | null = null) => {
     const { ladder, next } = career(best);
     return renderToStaticMarkup(
       createElement(theme.ProfileCard, {
         ladder,
         next,
-        onSelectNext,
+        onSelectNext: () => {},
         nines: { earned: 12, total: 55 },
         nextChapter: { number: 2, title: 'Growing Pains', needed: 13, written: true },
         badges: {},
         levelLabel: (id: string) => id,
+        panel,
+        onPanel: () => {},
       }),
     );
   };
 
-  it('shows the rank as its heading, the whole ladder, and the next step as a button', () => {
+  it('shows the rank as its heading, only the next title up, and the next step as a button', () => {
     const html = render(passed(...CHAPTER_1));
     expect(html).toMatch(/<h2[^>]*>10x Engineer<\/h2>/);
-    for (const title of LADDER) expect(html).toContain(title);
-    expect(html).toMatch(/<button[^>]*>.*Pass Bank Balance to become Paradigm Architect/);
+    expect(html).toContain('<b>Paradigm Architect</b>');
+    for (const title of ['Synergy Intern', 'Chief Disruption Officer']) expect(html).not.toContain(title);
+    expect(html).toMatch(/<button[^>]*><span>Pass Bank Balance<\/span><span class="visually-hidden"> to become Paradigm Architect<\/span>/);
     expect(html).toContain(PROFILE_CARD.stamp);
     expect(html).toMatch(/role="progressbar"[^>]*aria-valuemax="3" aria-valuenow="0"/);
     expect(html).toContain('Ch. 2 opens at 13');
+  });
+
+  it('keeps the ladder and the badge list behind two buttons, closed until asked', () => {
+    const html = render(passed(...CHAPTER_1));
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Career ladder<\/button>/);
+    expect(html).toMatch(/aria-expanded="false"[^>]*><b class="num">0 \/ 5<\/b> badges/);
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('badge-shelf__list');
+  });
+
+  it('opens the whole ladder in a panel, with what earns each rung', () => {
+    const html = render(passed(...CHAPTER_1), 'ladder');
+    expect(html).toMatch(/<button[^>]*aria-expanded="true" aria-controls="([^"]+)"[^>]*>Career ladder<\/button>[\s\S]*<section id="\1"[^>]*role="dialog"/);
+    for (const title of LADDER) expect(html).toContain(title);
+    expect(html).toContain(PROFILE_CARD.startingRung);
+    expect(html).toContain('Pass Everything Links (page 4)');
+    expect(html).toContain('Pass Everything Tube (page 15)');
+    expect(html).toMatch(/data-state="earned"[\s\S]*Synergy Intern<span class="visually-hidden">, earned/);
+    expect(html).toMatch(/data-state="current"[\s\S]*10x Engineer<span class="id-card__rung-you"> · your rank/);
+  });
+
+  it('opens the badge list in a panel', () => {
+    const html = render({}, 'badges');
+    expect(html).toContain(PROFILE_CARD.badgesHeading);
+    expect(html).toContain('badge-shelf__list');
   });
 
   it('says so at the top of the ladder, with no next step', () => {
     const html = render(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4));
     expect(html).toContain(PROFILE_CARD.top);
     expect(html).not.toContain('role="progressbar"');
+  });
+});
+
+describe("the selected page's card", () => {
+  // The card's lede is the briefing cutscene's "what's happening", never the level's older prose, and no line on it
+  // times an event: the game names events but never says when they strike.
+  const TIMING = /\bat \d+ ?s\b|\b\d+ ?(?:s|sec|seconds?|minutes?)\b in\b|minute(?: and a half)? in\b|\bt ?= ?\d/i;
+  it.each(LEVELS.map((level) => [level.id, level] as const))("%s: shows what's happening, untimed", (id, level) => {
+    const situation = story.briefing(id)?.situation;
+    expect(situation, id).toBeTruthy();
+    expect(situation).not.toMatch(TIMING);
+    const tease = troublemakerTease(level);
+    if (tease) expect(tease).not.toMatch(TIMING);
+  });
+
+  it('would catch the timing it used to show', () => {
+    expect('jumping to 20,000 on payday, about a minute and a half in').toMatch(TIMING);
+    expect('heh. about 2 minutes in, I send 26,000 req/s your way.').toMatch(TIMING);
+    expect('a spike at 90s').toMatch(TIMING);
   });
 });

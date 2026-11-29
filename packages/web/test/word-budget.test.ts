@@ -30,7 +30,8 @@ const BUDGET = {
   debriefBullets: 3,
   debriefBullet: 30,
   titlePage: 28,
-  idCard: 55,
+  idCard: 40,
+  ladderPanel: 42,
   introCopy: 60,
   introCard: 75,
   introLine: 25,
@@ -201,8 +202,8 @@ describe("the title page's word budget", () => {
   });
 });
 
-/** The staff ID's visible words as the contents page opens: rendered, without its art, screen-reader text or the badge list behind the seals. */
-function idCardWords(best: Readonly<Record<string, Grade>>): string {
+/** The staff ID's visible words: rendered, without its art or screen-reader text; as the page opens, or with a panel open. */
+function idCardWords(best: Readonly<Record<string, Grade>>, panel: 'ladder' | null = null): string {
   const { ladder, next } = career(best);
   const campaign = campaignState(best, false);
   const html = renderToStaticMarkup(
@@ -214,10 +215,11 @@ function idCardWords(best: Readonly<Record<string, Grade>>): string {
       nextChapter: nextChapterTarget(campaign),
       badges: {},
       levelLabel: (id: string) => id,
+      panel,
+      onPanel: () => {},
     }),
   );
   return html
-    .replace(/<ul class="badge-shelf__list">[\s\S]*?<\/ul>/, ' ')
     .replace(/<svg[\s\S]*?<\/svg>/g, ' ')
     .replace(/<span class="visually-hidden">[^<]*<\/span>/g, ' ')
     .replace(/<[^>]+>/g, ' ')
@@ -228,11 +230,18 @@ describe("the staff ID's word budget", () => {
   const pass = (chapters: number): Record<string, Grade> =>
     Object.fromEntries(CHAPTERS.slice(0, chapters).flatMap((chapter) => chapter.levelIds.map((id) => [id, 'pass' as Grade])));
 
-  it.each([0, 1, 2, 3, 4])(`shows at most ${BUDGET.idCard} words, the ladder's titles included, with %i chapters passed`, (chapters) => {
+  it.each([0, 1, 2, 3, 4])(`shows at most ${BUDGET.idCard} words, with %i chapters passed`, (chapters) => {
     const text = idCardWords(pass(chapters));
     expect(text).toContain(story.company);
     expect(text).toContain(PROFILE_CARD.stamp);
     expect(words(text), text).toBeLessThanOrEqual(BUDGET.idCard);
+  });
+
+  it.each([0, 1, 2, 3, 4])(`shows at most ${BUDGET.ladderPanel} more words with the career ladder open, with %i chapters passed`, (chapters) => {
+    const closed = words(idCardWords(pass(chapters)));
+    const open = idCardWords(pass(chapters), 'ladder');
+    expect(open).toContain(PROFILE_CARD.ladder);
+    expect(words(open) - closed, open).toBeLessThanOrEqual(BUDGET.ladderPanel);
   });
 });
 

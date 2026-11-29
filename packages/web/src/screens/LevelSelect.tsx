@@ -1,13 +1,14 @@
 import { CHAPTERS, LEVELS, type Grade, type Level } from '@five-nines/sim';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { SoundToggle } from '../audio/SoundToggle.tsx';
 import { capitalize, formatMs, formatUsd, GRADE_LABELS } from '../format.ts';
 import { BADGE_IDS, MAX_NINES_PER_LEVEL, NINES_FOR_GRADE, ninesForGrade, type EarnedBadges, type LevelAccess } from '../progression/index.ts';
 import { tierPercent } from '../results/grading.ts';
 import { navigate, routeHref } from '../routing.ts';
 import { useBadges, usePeekedLevels, useSeenBriefings } from '../state/index.ts';
-import { CampaignMap, cast, CastLine, lockSituation, marks, ProfileCard, story, troublemakerTease, words } from '../theme/index.ts';
+import { CampaignMap, cast, CastLine, lockSituation, marks, ProfileCard, story, troublemakerTease, words, type ProfileCardPanel } from '../theme/index.ts';
 import { briefingPending } from './briefing.ts';
+import { useBackdropClose, useEscape, useRestoreFocus } from './escape.ts';
 import { career, defaultSelection, nextChapterTarget, replaySuggestion, useCampaign, type CampaignState } from './campaign.ts';
 import { LevelProduct } from './LevelProduct.tsx';
 
@@ -15,8 +16,8 @@ const { Arrow, Checkbox } = marks;
 
 /**
  * `#/contents`: the level select screen, one notebook page that fits the window on a desktop or laptop. On the left,
- * the wordmark over the campaign map; on the right, the player's staff ID (rank, career ladder, next promotion, nines
- * and badges) over the selected page's card. Picking a page on the map selects it; the card's Play button (or Enter,
+ * the wordmark over the campaign map; on the right, the player's staff ID (rank, the next one up and what earns it,
+ * nines and badges; the whole ladder and the badge list behind it) over the selected page's card. Picking a page on the map selects it; the card's Play button (or Enter,
  * or a double-click on the map) enters it. Levels open as the player passes them; chapters open with nines.
  */
 export function LevelSelect() {
@@ -25,6 +26,8 @@ export function LevelSelect() {
   const peeked = usePeekedLevels();
   const [selected, setSelected] = useState(() => defaultSelection(campaign));
   const card = useRef<HTMLElement>(null);
+  const [panel, setPanel] = useState<ProfileCardPanel | null>(null);
+  const panelHeading = useRef<HTMLHeadingElement>(null);
   const { best, nines, nextUp } = campaign;
   const { ladder, next } = career(best);
 
@@ -88,7 +91,11 @@ export function LevelSelect() {
             nextChapter={nextChapterTarget(campaign)}
             badges={badges}
             levelLabel={levelLabel}
+            panel={panel}
+            onPanel={setPanel}
+            panelHeadingRef={panelHeading}
           />
+          {panel && <PanelBehaviour key={panel} headingRef={panelHeading} onClose={() => setPanel(null)} />}
           <aside className="contents__selected" aria-label={`The selected ${words.level}`} ref={card}>
             <PageCard index={selected} campaign={campaign} badges={badges} peeked={peeked[LEVELS[selected]!.id] === true} onSelect={select} />
           </aside>
@@ -96,6 +103,18 @@ export function LevelSelect() {
       </div>
     </main>
   );
+}
+
+/**
+ * While a staff ID panel (the career ladder, or the badges) is open: its heading takes the focus, Esc or a click
+ * anywhere outside the card closes it, and the focus goes back to the button that opened it. The backdrop is
+ * invisible: it only catches that click.
+ */
+function PanelBehaviour({ headingRef, onClose }: { headingRef: RefObject<HTMLHeadingElement | null>; onClose(): void }) {
+  useEscape(onClose);
+  useRestoreFocus();
+  useEffect(() => headingRef.current?.focus({ preventScroll: true }), [headingRef]);
+  return <div className="id-card-backdrop" aria-hidden {...useBackdropClose(onClose)} />;
 }
 
 function levelLabel(levelId: string): string {
@@ -117,8 +136,8 @@ function badgesEarnedOn(levelId: string, badges: EarnedBadges): string[] {
 /**
  * The selected page, on an index card: what it is (title, product, concept, launch day), how the player has done
  * (best grade, nines, badges earned there), what it asks, and the way in, pinned to the card's foot so it's always in
- * view; the briefing's opening and the cast's lines take whatever room is left. A locked page says what opens it
- * instead, with a way to the page that does.
+ * view; what's happening (the briefing cutscene's situation line) and the cast's lines take whatever room is left.
+ * A locked page says what opens it instead, with a way to the page that does.
  */
 function PageCard({
   index,
@@ -138,6 +157,8 @@ function PageCard({
   const grade = campaign.best[level.id];
   const nextUp = index === campaign.nextUp;
   const tease = troublemakerTease(level);
+  // What's happening, from the briefing cutscene: never the level's older prose, which timed its events.
+  const situation = story.briefing(level.id)?.situation ?? null;
   const lock = lockSituation(access, LEVELS, CHAPTERS);
   const locked = lock ? cast.lockedLevel(lock) : null;
   const earnedHere = badgesEarnedOn(level.id, badges);
@@ -214,9 +235,9 @@ function PageCard({
         )}
       </div>
 
-      {/* The briefing's opening and the cast's lines: whatever room the window leaves, scrolling within it if short. */}
+      {/* What's happening and the cast's lines: whatever room the window leaves, scrolling within it if short. */}
       <div className="index-card__notes">
-        <p className="index-card__lede">{level.briefing[0]}</p>
+        {situation && <p className="index-card__lede">{situation}</p>}
         {!locked && (
           <>
             {tease && (

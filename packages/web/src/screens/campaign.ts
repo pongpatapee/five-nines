@@ -9,6 +9,7 @@ import {
   levelAccess,
   nextPromotion,
   nextUpLevelId,
+  promotionLevelId,
   ninesTotal,
   type ChapterAccess,
   type LevelAccess,
@@ -97,9 +98,19 @@ export function career(best: Readonly<Record<string, Grade>>): Career {
   const chapters = CHAPTERS.filter((chapter) => isWritten(chapter) && story.promotions[chapter.id]);
   const promoted = currentPromotionId(CHAPTERS, best);
   const current = promoted === null ? 0 : chapters.findIndex((chapter) => chapter.id === promoted) + 1;
-  const titles = [story.startingTitle, ...chapters.map((chapter) => story.promotions[chapter.id]!.title)];
-  const ladder = titles.map((title, i): CareerRung => ({
-    title,
+  const rungs = [
+    { title: story.startingTitle, earnedBy: null },
+    ...chapters.map((chapter) => {
+      const levelId = promotionLevelId(chapter);
+      const index = LEVELS.findIndex((level) => level.id === levelId);
+      return {
+        title: story.promotions[chapter.id]!.title,
+        earnedBy: index === -1 ? null : { levelTitle: LEVELS[index]!.title, levelNumber: index + 1 },
+      };
+    }),
+  ];
+  const ladder = rungs.map((rung, i): CareerRung => ({
+    ...rung,
     state: i < current ? 'earned' : i === current ? 'current' : 'ahead',
   }));
 

@@ -133,19 +133,21 @@ describe('locks and badges in the notebook', () => {
   it('shows earned and unearned badges on the ID card, with how to earn each', () => {
     const html = renderToStaticMarkup(
       createElement(theme.ProfileCard, {
-        ladder: [{ title: 'Intern', state: 'current' }],
+        ladder: [{ title: 'Intern', state: 'current', earnedBy: null }],
         next: null,
         onSelectNext() {},
         nines: { earned: 0, total: 55 },
         nextChapter: null,
         badges: { nPlusOne: { levelId: '03' } },
         levelLabel: (id: string) => `page ${id}`,
+        panel: 'badges',
+        onPanel() {},
       }),
     );
     expect(html).toMatch(/1 \/ 5<\/b> badges/);
     expect(html).toContain('Earned on page 03.');
     expect(html).toContain(cast.badges.rightSized.how);
-    expect(html.match(/data-earned="true"/g)?.length).toBe(3); // the seal in the row, and the list item and its seal
+    expect(html.match(/data-earned="true"/g)?.length).toBe(2); // the list item and its seal
   });
 
   it('draws locked stops on the map with why they are locked', () => {

@@ -320,20 +320,30 @@ export const PROFILE_CARD = {
   kind: 'Staff ID',
   rank: 'Rank',
   stamp: 'Approved by Chad',
-  ladder: 'Career ladder',
-  next: 'Next promotion',
-  nextStep: (levelTitle: string, title: string) => `Pass ${levelTitle} to become ${title}`,
+  /** Under the rank: the one title up from it. */
+  nextRank: 'next:',
+  /** The next step, a button that finds its page on the map; the rest of the sentence is for screen readers. */
+  nextStep: (levelTitle: string) => `Pass ${levelTitle}`,
+  nextStepRest: (title: string) => ` to become ${title}`,
+  /** The chapter's progress toward it: read out in full, shown short beside the bar. */
   progress: (chapterTitle: string, passed: number, total: number) => `${chapterTitle}: ${passed} of ${total} pages passed`,
+  progressShort: (passed: number, total: number) => `${passed} of ${total} passed`,
   /** In place of the next promotion, at the top of the ladder. */
   top: 'Top of the ladder. Every nine still counts.',
   nines: 'nines',
-  /** Under the nines: the next chapter they open. */
+  /** Beside the nines: the next chapter they open. */
   opens: (chapterNumber: number, needed: number, written: boolean) =>
     `Ch. ${chapterNumber} opens at ${needed}${written ? '' : ' (coming soon)'}`,
+  /** The button and the panel behind it with every rung. */
+  ladder: 'Career ladder',
+  /** What earns a rung, in the ladder panel. */
+  earnedBy: (levelTitle: string, levelNumber: number) => `Pass ${levelTitle} (page ${levelNumber})`,
+  startingRung: 'Where everyone starts',
   badges: 'badges',
-  /** The toggle for the badge list behind the seals. */
-  howToEarn: 'how to earn',
-  /** Screen-reader words for a rung. */
+  /** The badge panel's heading. */
+  badgesHeading: 'Badges, and how to earn them',
+  close: 'Close',
+  /** Words for a rung's state: shown for the rank, read out for every rung. */
   rungState: { earned: 'earned', current: 'your rank', ahead: 'ahead' },
 } as const;
 

@@ -87,20 +87,26 @@ const ZONES = ['var(--healthy)', 'var(--busy)', 'var(--failing)'];
 
 const TEXT: Audit[] = [
   // Rewards and progression.
-  // The staff ID on the contents page: the band, the rank, the ladder, the next promotion, nines and badges.
+  // The staff ID on the contents page: the band, the rank and the next one up, what earns it, the nines, the buttons
+  // to its panels, and the career ladder's panel.
   { selector: '.id-card__band', on: ['var(--blue-pen-strong)'] },
   { selector: '.id-card__label', on: ['var(--paper-card)'] },
   { selector: '.id-card__rank', on: ['var(--paper-card)'] },
   { selector: '.id-card__stamp', on: ['var(--paper-card)'] },
-  { selector: '.id-card__rung', on: ['var(--paper-card)'] },
-  { selector: ".id-card__rung[data-state='ahead']", on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.id-card__up', on: ['var(--paper-card)'] },
   { selector: '.id-card__next-step', on: ['var(--paper-card)'] },
-  { selector: '.id-card__next-step:hover', on: ['var(--paper-card)'], inheritsSize: 'var(--text-lg)' },
+  { selector: '.id-card__next-step:hover', on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
   { selector: '.id-card__progress-text', on: ['var(--paper-card)'] },
   { selector: '.id-card__nines', on: ['var(--paper-card)'] },
-  { selector: '.id-card__count', on: ['var(--paper-card)'], colors: ['var(--text)'] },
+  { selector: '.id-card__count', on: ['var(--paper-card)'], colors: ['var(--text)', 'var(--blue-pen)'] },
   { selector: '.id-card__opens', on: ['var(--paper-card)'] },
-  { selector: '.id-card__how', on: ['var(--paper-card)'] },
+  { selector: '.id-card__open', on: ['var(--paper-card)'] },
+  { selector: '.id-card__open:hover', on: ['var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
+  { selector: '.id-card__panel-title', on: ['var(--paper-card)'], colors: ['var(--text)'] },
+  { selector: '.id-card__rung-title', on: ['var(--paper-card)'] },
+  { selector: ".id-card__rung[data-state='ahead'] .id-card__rung-title", on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.id-card__rung-you', on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.id-card__rung-by', on: ['var(--paper-card)'] },
   // The selected page's card: its record.
   { selector: '.index-card__status', on: ['var(--paper-card)'] },
   ...['mastered', 'star', 'pass', 'fail', 'locked', 'unplayed'].map((grade) => ({

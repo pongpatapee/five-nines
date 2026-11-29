@@ -29,31 +29,23 @@ const MEMBERS = {
   founder: { name: 'Chad Visionary', title: 'founder' },
 } as const;
 
-/** "30 seconds", "about a minute", "about a minute and a half", "about 3 minutes": how a character would say when something happens. */
-export function roughly(sec: number): string {
-  if (sec < 60) return `${Math.round(sec)} seconds`;
-  const halves = Math.round(sec / 30);
-  if (halves === 2) return 'about a minute';
-  if (halves === 3) return 'about a minute and a half';
-  return `about ${Math.round(sec / 60)} minutes`;
-}
-
+/** Smudge's tease on the contents page's card: what the level throws at the player, named, never timed. */
 function troublemakerTease(stress: LevelStress): string {
   switch (stress.kind) {
     case 'crash':
-      return `heh. ${roughly(stress.atSec)} in, I unplug your busiest ${COMPONENT_NAMES.appServer.phrase}.`;
+      return `heh. at some point, I unplug your busiest ${COMPONENT_NAMES.appServer.phrase}.`;
     case 'cacheRestart':
-      return `heh. ${roughly(stress.atSec)} in, I reboot your ${COMPONENT_NAMES.cache.phrase}. everything it remembered? gone.`;
+      return `heh. at some point, I reboot your ${COMPONENT_NAMES.cache.phrase}. everything it remembered? gone.`;
     case 'hotKey':
-      return `heh. ${roughly(stress.atSec)} in, ${stress.label} goes viral: ${formatPercent(stress.share)} of all writes, one key.`;
+      return `heh. at some point, ${stress.label} goes viral: ${formatPercent(stress.share)} of all writes, one key.`;
     case 'readAfterWrite':
       return `heh. ${formatPercent(stress.share)} of reads check something the reader just wrote. I'd love to show them the old version.`;
     case 'staleness':
       return `heh. I'm timing every read. more than ${stress.limitSec === 1 ? '1 second' : `${stress.limitSec} seconds`} out of date and it counts as a failure.`;
     case 'spike':
-      return `heh. ${roughly(stress.atSec)} in, I send ${formatCount(stress.peakRps)} req/s your way. all at once.`;
+      return `heh. at some point, I send ${formatCount(stress.peakRps)} req/s your way. all at once.`;
     case 'regionOutage':
-      return `heh. ${roughly(stress.atSec)} in, I switch off your busiest region. the whole thing. lights out.`;
+      return `heh. at some point, I switch off your busiest region. the whole thing. lights out.`;
     case 'surge':
       return `heh. traffic climbs from ${formatCount(stress.fromRps)} to ${formatCount(stress.toRps)} req/s. hope you sized up.`;
   }
