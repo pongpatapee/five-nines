@@ -16,13 +16,18 @@ export function ExpectedLoad({ nodeId, load }: ExpectedLoadProps) {
   const afterCrash = load.afterCrash?.[nodeId];
   const duringHotKey = load.duringHotKey?.[nodeId];
   const cold = load.afterCacheRestart?.[nodeId];
+  const outage = load.afterRegionOutage;
+  const afterOutage = outage?.nodes[nodeId];
   const coldMatters = cold !== undefined && node !== undefined && node.kind !== 'cache' && cold.utilization > node.utilization + 0.005;
   return (
     <section className="expected-load" aria-labelledby="expected-load-title">
       <h3 id="expected-load-title" className="expected-load__title">
         Expected at the peak <span className="expected-load__peak num">{formatCount(load.peakRps)} req/s</span>
       </h3>
-      {node ? (
+      {node?.unmetered ? (
+        // DNS and the CDN have no capacity to fill: what they do with the traffic is the reading.
+        <p className="expected-load__working num">{working(node)}</p>
+      ) : node ? (
         <>
           {coldMatters && <p className="field__help">With the cache warm:</p>}
           <UtilizationGauge utilization={node.utilization} variant="full" measure={gaugeMeasure(node)} />
@@ -32,6 +37,15 @@ export function ExpectedLoad({ nodeId, load }: ExpectedLoadProps) {
               <span>After the busiest instance crashes:</span>
               <UtilizationGauge utilization={afterCrash.utilization} variant="mark" />
             </p>
+          )}
+          {outage && node.kind === 'appServer' && (
+            <>
+              <p className="expected-load__crash">
+                <span>{outage.region === node.region ? `When ${outage.region} goes dark: nothing reaches it.` : `When ${outage.region} goes dark:`}</span>
+                {outage.region !== node.region && afterOutage && <UtilizationGauge utilization={afterOutage.utilization} variant="mark" />}
+              </p>
+              {outage.region !== node.region && afterOutage && <p className="expected-load__working num">{working(afterOutage)}</p>}
+            </>
           )}
           {duringHotKey && node.kind === 'shards' && duringHotKey.utilization > node.utilization + 0.005 && (
             <>
@@ -115,7 +129,12 @@ export function working(node: NodeLoad): string {
     case 'paymentProvider':
       return `${n(node.load)} calls/s ÷ ${n(node.capacity)} calls/s allowed`;
     case 'blobStorage':
-      // No level offers it yet, so the engine never loads it.
-      return '';
+      return `${n(node.load)} GETs/s ÷ ${n(node.capacity)} GETs/s it serves`;
+    case 'cdn': {
+      const edges = Object.entries(node.edgeHitRates ?? {}).map(([area, rate]) => `near ${area} ${formatPercent(rate, 1)}`);
+      return `${n(node.load)} req/s · edges hit at best in this run: ${edges.join(', ')}`;
+    }
+    case 'dns':
+      return (node.routes ?? []).map((route) => `${formatPercent(route.share)} near ${route.area} → ${route.targetId}`).join(' · ');
   }
 }

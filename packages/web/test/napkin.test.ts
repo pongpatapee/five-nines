@@ -142,10 +142,13 @@ describe('the napkin question is self-contained (docs/design.md, "Estimate step"
     }
   });
 
-  it.each(CASES)('%s: the numbers box has the traffic, CPU per request, timeout and what it takes to pass', (_, level) => {
+  it.each(CASES)('%s: the numbers box has the traffic, CPU per request (none for media), timeout and what it takes to pass', (_, level) => {
     const numbers = levelNumbers(level);
     const text = boxText(level);
-    expect(text).toContain(`CPU per request: ${formatMs(level.workload.cpuMsPerRequest)}`);
+    const media = level.workload.media;
+    if (media?.share === 1) expect(text).not.toContain('CPU per');
+    else expect(text).toContain(`CPU per ${media ? 'page request' : 'request'}: ${formatMs(level.workload.cpuMsPerRequest)}`);
+    if (media) expect(text).toContain(`${media.objects.label}`);
     expect(text).toContain(`Request timeout: ${formatMs(level.workload.timeoutMs)}`);
     expect(text).toContain(formatCount(numbers.traffic.sustainedRps));
     for (const spike of numbers.traffic.spikes) expect(text).toContain(`${formatCount(spike.rps)} for ${spike.durationSec} s`);
@@ -201,4 +204,6 @@ const SPEC_NOUNS: Record<keyof typeof COMPONENT_LABELS, string[]> = {
   queue: ['queue'],
   paymentProvider: ['provider'],
   blobStorage: ['storage', 'bucket'],
+  cdn: ['CDN', 'edge'],
+  dns: ['DNS', 'region'],
 };

@@ -72,11 +72,17 @@ export function formatDuration(sec: number): string {
   return rest === 0 ? `${min} min` : `${min} min ${rest} s`;
 }
 
-/** Compact durations for settings: "10 s", "5 min", "1 h". */
+/** Compact durations for settings: "10 s", "5 min", "1 h", "1 day", "1 week". */
 export function formatDurationShort(sec: number): string {
   if (sec < 60) return `${sec} s`;
   if (sec < 3600) return `${Math.round(sec / 60)} min`;
-  return `${Math.round(sec / 3600)} h`;
+  if (sec < 86_400) return `${Math.round(sec / 3600)} h`;
+  if (sec < 604_800) {
+    const days = Math.round(sec / 86_400);
+    return days === 1 ? '1 day' : `${days} days`;
+  }
+  const weeks = Math.round(sec / 604_800);
+  return weeks === 1 ? '1 week' : `${weeks} weeks`;
 }
 
 /** A measured time in seconds: "0.43 s", "1.9 s", "12 s". */

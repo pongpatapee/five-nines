@@ -50,8 +50,9 @@ describe('which entries the guide shows', () => {
     expect(all.unmet).toBe(0);
   });
 
-  it('leaves out a catalog kind no page offers yet, rather than promising it', () => {
-    expect(met({}, true).components).not.toContain('blobStorage');
+  it('lists only the kinds some page offers: every catalog kind, now that blob storage has a page', () => {
+    expect(met({}, true).components).toEqual(expect.arrayContaining(['blobStorage', 'cdn', 'dns']));
+    expect([...met({}, true).components].sort()).toEqual([...ComponentKindSchema.options].sort());
     expect(met({}).unmet).toBe(met({}, true).components.length + CONCEPT_IDS.length - 4);
   });
 

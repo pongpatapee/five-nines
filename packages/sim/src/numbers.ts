@@ -6,8 +6,9 @@
  * provider's limits only where there are payments. Scheduled events are named, never timed: the player learns that a
  * server will crash, not when. Component specs are not level numbers; they live in the catalog.
  */
-import { AVAILABILITY_TIERS } from './catalog.ts';
+import { AVAILABILITY_TIERS, type RegionId } from './catalog.ts';
 import type { Level } from './schema.ts';
+import { homeRegion, userRttMs } from './world.ts';
 
 /** How the request rate moves over the run. */
 export interface TrafficShape {
@@ -36,7 +37,9 @@ export type RunSurprise =
   | { kind: 'cacheRestart' }
   | { kind: 'hotKey'; label: string }
   /** The payment provider refuses calls over its limit. */
-  | { kind: 'rateLimit' };
+  | { kind: 'rateLimit' }
+  /** A whole region goes dark. */
+  | { kind: 'regionOutage' };
 
 export interface LevelNumbers {
   /** What one request is to the player: an order in a level with payments, a request otherwise. */
@@ -56,6 +59,17 @@ export interface LevelNumbers {
     /** The shard keys on offer, where shards make them matter. */
     shardKeys: readonly ShardKeyNumbers[] | null;
   } | null;
+  /**
+   * Where the users are, in a level with regions: the regions on offer (the first is home, where unplaced machines
+   * and the bucket go), and each area's share of requests with its round trip to home.
+   */
+  regions: {
+    offered: readonly RegionId[];
+    home: RegionId;
+    users: readonly { near: RegionId; share: number; rttToHomeMs: number }[];
+  } | null;
+  /** The media objects, in a level with media: their share of requests, how many, what, how popular, how big. */
+  media: { share: number; count: number; label: string; popularity: Popularity; sizeKb: number } | null;
   /** The external provider's limits, in a level with payments. */
   payments: { rateLimitRps: number; latencyMs: number } | null;
   requirements: {
@@ -100,6 +114,26 @@ export function levelNumbers(level: Level): LevelNumbers {
                     : { label: key.label, spread: 'hash' as const, count: key.spread.count, popularity: popularity(key.spread.zipf) },
                 )
               : null,
+        }
+      : null,
+    regions: workload.regions
+      ? {
+          offered: [...workload.regions.offered],
+          home: homeRegion(level)!,
+          users: workload.regions.users.map((user) => ({
+            near: user.near,
+            share: user.share,
+            rttToHomeMs: userRttMs(user.near, homeRegion(level)!),
+          })),
+        }
+      : null,
+    media: workload.media
+      ? {
+          share: workload.media.share,
+          count: workload.media.objects.count,
+          label: workload.media.objects.label,
+          popularity: popularity(workload.media.objects.zipf),
+          sizeKb: workload.media.objects.sizeKb,
         }
       : null,
     payments: workload.payments ? { ...workload.payments } : null,
@@ -158,6 +192,9 @@ function runSurprises(level: Level): RunSurprise[] {
         break;
       case 'hotKey':
         add({ kind: 'hotKey', label: event.label });
+        break;
+      case 'regionOutage':
+        add({ kind: 'regionOutage' });
         break;
     }
   }

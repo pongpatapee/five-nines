@@ -1,4 +1,4 @@
-import { CLIENTS_ID, type Design } from '@five-nines/sim';
+import { CLIENTS_ID, type ComponentKind, type Design } from '@five-nines/sim';
 import type { Draft, XY } from './types.ts';
 
 /** Width of every node on the canvas, in flow units. Matches `--node-width` and the node CSS. */
@@ -9,6 +9,12 @@ export const NODE_HEIGHT = 100;
 export const COLUMN_GAP = NODE_WIDTH + 90;
 /** Vertical distance between the top edges of nodes in the same layer. */
 export const ROW_GAP = 170;
+/**
+ * Extra room below the kinds that run taller than the row gap allows: a CDN shows one hit-rate row per user area, and a
+ * bucket is drawn with its lid above it and leaves no room for a strike note on the node below. Only kinds that need it
+ * are listed, so every other layout is unchanged.
+ */
+const TALL_KIND_EXTRA: Partial<Record<ComponentKind, number>> = { cdn: 40, blobStorage: 40 };
 
 /**
  * Layered left-to-right layout. The clients sit in layer 0 at the origin, and every other node sits in the layer of
@@ -25,6 +31,7 @@ export const ROW_GAP = 170;
  */
 export function autoLayout(design: Design): Record<string, XY> {
   const ids = new Set(design.nodes.map((node) => node.id));
+  const kindOf = new Map<string, ComponentKind>(design.nodes.map((node) => [node.id, node.kind]));
   const outgoing = new Map<string, string[]>();
   for (const edge of design.edges) {
     if (edge.to === CLIENTS_ID || !ids.has(edge.to)) continue;
@@ -107,8 +114,10 @@ export function autoLayout(design: Design): Record<string, XY> {
     const sources = lanes.get(d) ?? [];
     const rows = nodes.length + sources.length;
     const top = sources.length > 0 ? layout[sources[0]!]!.y - nodes.length * ROW_GAP : (-(rows - 1) / 2) * ROW_GAP;
+    let extra = 0;
     nodes.forEach((id, i) => {
-      layout[id] = { x: d * COLUMN_GAP, y: top + i * ROW_GAP };
+      layout[id] = { x: d * COLUMN_GAP, y: top + i * ROW_GAP + extra };
+      extra += TALL_KIND_EXTRA[kindOf.get(id)!] ?? 0;
     });
   }
   return layout;

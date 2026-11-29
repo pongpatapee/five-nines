@@ -2,7 +2,7 @@ import type { ComponentKind, NodeFrame } from '@five-nines/sim';
 import { Handle, Position } from '@xyflow/react';
 import type { ReactNode } from 'react';
 import { formatUsdPerMonth } from '../../format.ts';
-import { ComponentArt, componentNames, marks as themeMarks, UtilizationGauge } from '../../theme/index.ts';
+import { ComponentArt, componentNames, marks as themeMarks, UtilizationGauge, words } from '../../theme/index.ts';
 import { useDecorations } from '../context.ts';
 import { isFailingRate } from '../types.ts';
 
@@ -35,9 +35,12 @@ function liveUtilization(kind: ComponentKind | 'clients', node: NodeFrame | unde
 
 /** The frame every node shares: handles, header, marks, selection and the failing glow. */
 export function NodeShell({ id, kind, config, copies = 1, costUsdPerMonth, selected, hasTarget = true, children }: NodeShellProps) {
-  const { live, marks, forecast, notes } = useDecorations();
+  const { live, marks, forecast, notes, costs } = useDecorations();
+  // A use-billed part's price depends on the level's traffic: the canvas is given it when it knows the level.
+  const cost = costs?.[id] ?? costUsdPerMonth;
   // While building, the dial reads the expected peak; during playback, the busiest machine right now.
-  const reading = live ? liveUtilization(kind, live.nodes[id]) : forecast?.[id];
+  const dark = live?.nodes[id]?.dark === true;
+  const reading = dark ? undefined : live ? liveUtilization(kind, live.nodes[id]) : forecast?.[id];
   const note = notes[id];
   const failing = isFailingRate(live?.nodes[id]?.failedRps ?? 0);
   const mark = marks[id];
@@ -71,9 +74,14 @@ export function NodeShell({ id, kind, config, copies = 1, costUsdPerMonth, selec
       </div>
       <div className="design-node__id-row">
         <div className="design-node__id">{id}</div>
-        {costUsdPerMonth !== undefined && <span className="design-node__cost num">{formatUsdPerMonth(costUsdPerMonth)}</span>}
+        {cost !== undefined && <span className="design-node__cost num">{formatUsdPerMonth(cost)}</span>}
       </div>
-      {reading === undefined ? (
+      {dark ? (
+        <div className="design-node__config-row">
+          <div className="design-node__config">{config}</div>
+          <span className="design-node__dark">{words.regionDark}</span>
+        </div>
+      ) : reading === undefined ? (
         <div className="design-node__config">{config}</div>
       ) : (
         <div className="design-node__config-row">

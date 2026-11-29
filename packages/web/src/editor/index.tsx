@@ -4,7 +4,7 @@
  * The editor owns only UI state (selection). The draft lives in the store; every edit goes through `onDraftChange`
  * using the pure draft operations from `canvas/`.
  */
-import { peakLoad, type ComponentKind, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
+import { nodeCostsUsdPerMonth, peakLoad, type ComponentKind, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   addNode,
@@ -81,8 +81,10 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
   const marks = useMemo(() => issueMarks(issues), [issues]);
   const blocker = runBlocker(issues);
   const load = useMemo(() => peakLoad(level, draft.design), [level, draft.design]);
+  const costs = useMemo(() => nodeCostsUsdPerMonth(draft.design, level), [level, draft.design]);
   const forecast = useMemo(
-    () => Object.fromEntries(Object.entries(load.nodes).map(([id, node]) => [id, node.utilization])),
+    // DNS and the CDN have nothing to fill: no gauge.
+    () => Object.fromEntries(Object.entries(load.nodes).filter(([, node]) => !node.unmetered).map(([id, node]) => [id, node.utilization])),
     [load],
   );
 
@@ -188,6 +190,7 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
           onSelectionChange={setSelection}
           marks={marks}
           forecast={forecast}
+          costs={costs}
           onNodeMove={handleMove}
           onConnect={handleConnect}
           onDelete={handleDelete}

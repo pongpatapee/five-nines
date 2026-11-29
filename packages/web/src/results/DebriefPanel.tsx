@@ -1,4 +1,4 @@
-import { CLIENTS_ID, designCostUsdPerMonth, peakLoad, type Design, type Level } from '@five-nines/sim';
+import { CLIENTS_ID, designCostUsdPerMonth, nodeCostsUsdPerMonth, peakLoad, type Design, type Level } from '@five-nines/sim';
 import { useEffect, useMemo, useRef } from 'react';
 import { DesignCanvas, draftFromDesign } from '../canvas/index.ts';
 import { formatCount, formatPercent, formatUsdPerMonth, GRADE_LABELS } from '../format.ts';
@@ -116,10 +116,11 @@ function SolutionCard({
 }) {
   const draft = useMemo(() => draftFromDesign(design), [design]);
   const numbers = useMemo(() => keyNumbers(level, design), [level, design]);
+  const costs = useMemo(() => nodeCostsUsdPerMonth(design, level), [level, design]);
   return (
     <article className="solution">
       <div className="solution__canvas">
-        <DesignCanvas mode="readOnly" draft={draft} panZoom={false} />
+        <DesignCanvas mode="readOnly" draft={draft} costs={costs} panZoom={false} />
       </div>
       <div className="solution__text">
         <div className="solution__head">
@@ -128,7 +129,7 @@ function SolutionCard({
             {badge}
           </span>
         </div>
-        <div className="solution__cost num muted">{formatUsdPerMonth(designCostUsdPerMonth(design))}</div>
+        <div className="solution__cost num muted">{formatUsdPerMonth(designCostUsdPerMonth(design, level))}</div>
         <p className="solution__explanation">{explanation}</p>
         <dl className="solution__numbers">
           {numbers.map((row) => (

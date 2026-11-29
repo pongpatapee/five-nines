@@ -149,7 +149,7 @@ describe('run badges', () => {
 
   it("is earnable on every built level: each level's cheapest reference solution earns it", () => {
     for (const level of LEVELS) {
-      const cheapest = [...level.solutions].sort((a, b) => designCostUsdPerMonth(a.design) - designCostUsdPerMonth(b.design))[0]!;
+      const cheapest = [...level.solutions].sort((a, b) => designCostUsdPerMonth(a.design, level) - designCostUsdPerMonth(b.design, level))[0]!;
       const evaluation = evaluateDesign(level, cheapest.design);
       if (evaluation.status !== 'graded') throw new Error(`${level.id} did not grade`);
       expect(isRightSized(level, evaluation), `${level.id}: ${cheapest.name}`).toBe(true);
@@ -309,6 +309,6 @@ describe('promotions', () => {
   });
 
   it('promotes at the end of every written chapter of the real campaign: Links ends chapter 1', () => {
-    expect(CHAPTERS.filter(isWritten).map(promotionLevelId)).toEqual(['11-everything-links', '06-bank-balance', '10-flash-sale']);
+    expect(CHAPTERS.filter(isWritten).map(promotionLevelId)).toEqual(['11-everything-links', '06-bank-balance', '10-flash-sale', '15-everything-tube']);
   });
 });

@@ -52,6 +52,8 @@ export interface DesignCanvasProps {
   marks?: Readonly<Record<string, NodeMark>>;
   /** Expected peak utilization per node id (`peakLoad`), shown on the nodes while there are no live stats. */
   forecast?: Readonly<Record<string, number>> | null;
+  /** Each node's monthly cost in the level (`nodeCostsUsdPerMonth`): use-billed parts are priced from its traffic. */
+  costs?: Readonly<Record<string, number>> | null;
   /** A short line pinned above a node, by node id: the troublemaker's mark during playback. */
   notes?: Readonly<Record<string, string>>;
 
@@ -105,6 +107,7 @@ function DesignCanvasInner({
   marks = NO_MARKS,
   forecast = null,
   notes = NO_NOTES,
+  costs = null,
   selection: controlledSelection,
   onSelectionChange,
   onNodeMove,
@@ -213,7 +216,7 @@ function DesignCanvasInner({
     onReady?.(handle);
   }, [handle, onReady]);
 
-  const decorations = useMemo(() => ({ live, marks, forecast, notes }), [live, marks, forecast, notes]);
+  const decorations = useMemo(() => ({ live, marks, forecast, notes, costs }), [live, marks, forecast, notes, costs]);
   const classes = ['design-canvas', `design-canvas--${mode}`];
   if (live) classes.push('design-canvas--live');
   if (className) classes.push(className);

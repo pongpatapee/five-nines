@@ -9,6 +9,7 @@
  *   real designs a player can build.
  * - N+1: passed a level with a scripted crash, and the crashed node's surviving instances stayed at or under
  *   `N_PLUS_ONE_MAX_AFTER_CRASH` (the "hot" line) for the rest of the run: there was spare capacity to lose a machine.
+ *   A region outage counts the same way, a region for a machine: every app server still lit stays under the line.
  * - Penny Pincher: mastered while spending at most `PENNY_PINCHER_MAX_SPEND` of the budget.
  * - Five Nines Club: mastered every level of a chapter.
  * - Napkin Wizard: a napkin-math estimate within 10% (the bonus mark) on `NAPKIN_WIZARD_LEVELS` levels.
@@ -53,23 +54,42 @@ function peakUtilization(timeline: readonly TimelineFrame[], nodeId: string, fro
 }
 
 /** The most a design may cost to be right-sized: the level's cheapest reference solution. */
-export function rightSizedCost(level: Pick<Level, 'solutions'>): number {
-  return Math.min(...level.solutions.map((solution) => designCostUsdPerMonth(solution.design)));
+export function rightSizedCost(level: Level): number {
+  return Math.min(...level.solutions.map((solution) => designCostUsdPerMonth(solution.design, level)));
 }
 
 /** Passed for no more than the cheapest reference solution. */
-export function isRightSized(level: Pick<Level, 'solutions'>, evaluation: GradedEvaluation): boolean {
+export function isRightSized(level: Level, evaluation: GradedEvaluation): boolean {
   return evaluation.grade !== 'fail' && evaluation.checks.budget.costUsdPerMonth <= rightSizedCost(level);
 }
 
-/** Passed through a crash with the survivors out of the hot zone. False when nothing crashed. */
+/**
+ * Passed through a crash or a region outage with the survivors out of the hot zone. False when nothing crashed and no
+ * region went dark.
+ */
 export function keptSpareThroughCrash(evaluation: GradedEvaluation): boolean {
   if (evaluation.grade === 'fail') return false;
-  const crashes = evaluation.simulation.events.filter((event) => event.kind === 'instanceFailed');
-  if (crashes.length === 0) return false;
-  return crashes.every(
-    (crash) => peakUtilization(evaluation.simulation.timeline, crash.nodeId, crash.atSec) <= N_PLUS_ONE_MAX_AFTER_CRASH,
+  const { events, timeline } = evaluation.simulation;
+  const crashes = events.filter((event) => event.kind === 'instanceFailed');
+  const outages = events.filter((event) => event.kind === 'regionDown');
+  if (crashes.length + outages.length === 0) return false;
+  const survivorsOk = (atSec: number) =>
+    machineNodeIds(timeline).every((id) => peakUtilization(timeline, id, atSec) <= N_PLUS_ONE_MAX_AFTER_CRASH);
+  return (
+    crashes.every((crash) => peakUtilization(timeline, crash.nodeId, crash.atSec) <= N_PLUS_ONE_MAX_AFTER_CRASH) &&
+    outages.every((outage) => survivorsOk(outage.atSec))
   );
+}
+
+/**
+ * The nodes that run machines of their own, leaving out the rate-limited services (a bucket, a payment provider).
+ * Levels with regions have no data tier, so there these are the app servers. A dark one reports no instance up, so it
+ * never counts against the survivors.
+ */
+function machineNodeIds(timeline: readonly TimelineFrame[]): string[] {
+  return Object.entries(timeline[0]?.nodes ?? {})
+    .filter(([, node]) => node.instances.length > 0 && node.rateLimitRps === undefined)
+    .map(([id]) => id);
 }
 
 /** Mastered for at most `PENNY_PINCHER_MAX_SPEND` of the budget. */
@@ -79,7 +99,7 @@ export function isPennyPincher(evaluation: GradedEvaluation): boolean {
 }
 
 /** The badges one graded run earns, in `BADGE_IDS` order. */
-export function runBadges(level: Pick<Level, 'solutions'>, evaluation: GradedEvaluation): BadgeId[] {
+export function runBadges(level: Level, evaluation: GradedEvaluation): BadgeId[] {
   const earned = new Set<BadgeId>();
   if (isRightSized(level, evaluation)) earned.add('rightSized');
   if (keptSpareThroughCrash(evaluation)) earned.add('nPlusOne');

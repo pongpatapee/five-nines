@@ -17,6 +17,7 @@ import type {
   Level,
   LevelNumbers,
   NapkinSolution,
+  RegionId,
   SimEvent,
 } from '@five-nines/sim';
 import type { ComponentType, ReactNode, Ref } from 'react';
@@ -79,6 +80,8 @@ export interface CastScript {
   troublemakerCacheRestart(nodeId: string): string;
   /** A hot key, credited to the troublemaker: `label` is what turned hot, as the level words it. */
   troublemakerHotKey(label: string): string;
+  /** A region outage, credited to the troublemaker: the region they switched off. */
+  troublemakerRegionOutage(region: RegionId): string;
   /** The mentor's nudge for each failure reason: points at the fix without giving it away. */
   mentorHints: Readonly<Record<FailureReason, string>>;
   /** The mentor's line when there's nothing specific to say. */
@@ -349,6 +352,8 @@ export interface ThemeWords {
   cover: string;
   /** The line under the wordmark. */
   tagline: string;
+  /** On a machine in a region that has gone dark, in place of its busy dial: "dark". */
+  regionDark: string;
 }
 
 /**
@@ -368,6 +373,19 @@ export interface ComponentName {
 
 /** The kinds that get a name: every component, and the clients. */
 export type NamedKind = ComponentKind | 'clients';
+
+/**
+ * What players call a region. Its id ("eu-west-1") is the real AWS name and stays in view; the place and the area
+ * around it make the distances readable.
+ */
+export interface RegionName {
+  /** Where the data centres are: "Ireland". */
+  place: string;
+  /** The part of the world its nearby users are in: "Europe". */
+  area: string;
+  /** The area, short enough for a canvas row: "N. America". */
+  areaShort: string;
+}
 
 // ---------------------------------------------------------------------------- widgets
 
@@ -629,6 +647,8 @@ export interface Theme {
   words: ThemeWords;
   /** Each component kind's real-world name and concept, wherever players see components named. */
   componentNames: Readonly<Record<NamedKind, ComponentName>>;
+  /** Each region's place and area, wherever players see a region named. */
+  regionNames: Readonly<Record<RegionId, RegionName>>;
   /** Art for each component kind, on the palette and the canvas nodes. Decorative. */
   ComponentArt: ComponentType<ComponentArtProps>;
   /** The error budget during playback. */

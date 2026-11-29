@@ -12,6 +12,8 @@ export const FAILURE_REASON_TEXT: Record<FailureReason, string> = {
   rate_limited: 'refused calls over its rate limit',
   queue_full: 'turned orders away: the queue was full',
   deadline_missed: 'orders waited past the deadline before being charged',
+  region_down: 'requests sent into a region that had gone dark',
+  throttled: 'refused GETs over its limit a second',
 };
 
 /**

@@ -1,0 +1,214 @@
+{
+  "id": "15-everything-tube",
+  "title": "Everything Tube",
+  "concept": "Putting it all together: worldwide",
+  "briefing": [
+    "Launch day: up to 14,400 requests a second. Half fetch video segments, half are the feed, 10 ms of CPU each. 45% North America, 35% Europe, 20% Asia.",
+    "Everything within 200 ms (p99). The bucket in us-east-1 serves at most 5,500 GETs a second; past that it refuses them.",
+    "And at some point, the busiest region goes dark."
+  ],
+  "debrief": [
+    "The CDN carries the video: it keeps the bucket under its limit and Asia's segments 10 ms away. Without it, the bucket refuses a quarter of them at the peak.",
+    "The feed needs Asia's own region, and a third one to fail over to: when Virginia goes dark, Europe is close enough for North America, and needs room for both.",
+    "The whole book in one launch: spare capacity, caching, retries, distance. In an interview, a global design starts with where the users are and what happens when a region dies."
+  ],
+  "components": ["appServer", "loadBalancer", "dns", "cdn", "blobStorage"],
+  "durationSec": 180,
+  "seed": 1515,
+  "workload": {
+    "cpuMsPerRequest": 10,
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 6000 },
+      { "atSec": 15, "rps": 14400 },
+      { "atSec": 180, "rps": 14400 }
+    ],
+    "regions": {
+      "offered": ["us-east-1", "eu-west-1", "ap-southeast-1"],
+      "users": [
+        { "near": "us-east-1", "share": 0.45 },
+        { "near": "eu-west-1", "share": 0.35 },
+        { "near": "ap-southeast-1", "share": 0.2 }
+      ]
+    },
+    "media": {
+      "share": 0.5,
+      "objects": { "count": 3000, "label": "video segments", "zipf": 0.8, "sizeKb": 2000 }
+    }
+  },
+  "events": [{ "atSec": 72, "kind": "regionOutage", "target": { "pick": "busiest" } }],
+  "requirements": { "p99Ms": 200, "budgetUsdPerMonth": 25000 },
+  "estimate": { "quantity": "vcpusForSurvivor", "answer": 57.6 },
+  "solutions": [
+    {
+      "name": "CDN, three regions, a survivor with room, retries",
+      "explanation": "The CDN serves the video with a one-hour TTL. Three xlarge servers in us-east-1, five in eu-west-1 so it can take North America too, two in ap-southeast-1.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 3600 },
+          { "id": "bucket", "kind": "blobStorage" },
+          { "id": "dns", "kind": "dns", "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 5, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "xlarge", "instances": 2, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" },
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "Large servers, fast health checks, a one-day TTL",
+      "explanation": "Six large servers in us-east-1, nine in eu-west-1, three in ap-southeast-1. Ten-second health checks shorten the time retries have to cover.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 86400 },
+          { "id": "bucket", "kind": "blobStorage" },
+          { "id": "dns", "kind": "dns", "healthCheckIntervalSec": 10, "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "large", "instances": 6, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "large", "instances": 9, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "large", "instances": 3, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" },
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "No CDN",
+      "explanation": "Every segment is a GET on the bucket: 7,200 a second at the peak, past its 5,500 limit. It refuses the rest, and Asia waits 270 ms for the ones it serves.",
+      "design": {
+        "nodes": [
+          { "id": "bucket", "kind": "blobStorage" },
+          { "id": "dns", "kind": "dns", "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 5, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "xlarge", "instances": 2, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "bucket" },
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    },
+    {
+      "name": "Two regions",
+      "explanation": "us-east-1 and ap-southeast-1 only. When Virginia goes dark, North America and Europe land in Singapore, 240 and 190 ms away: too far for the feed.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 3600 },
+          { "id": "bucket", "kind": "blobStorage" },
+          { "id": "dns", "kind": "dns", "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 5, "region": "us-east-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "xlarge", "instances": 5, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" },
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedFailure": ["latency"]
+    },
+    {
+      "name": "Three regions, no room to spare",
+      "explanation": "Each region sized for its own viewers. When Virginia goes dark, Europe's 32 vCPUs face 58 vCPUs of work.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 3600 },
+          { "id": "bucket", "kind": "blobStorage" },
+          { "id": "dns", "kind": "dns", "retryOtherRegion": true },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 2, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "xlarge", "instances": 2, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" },
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    },
+    {
+      "name": "Everything but retries",
+      "explanation": "The right regions and the right room, but DNS takes up to 90 seconds to notice the dark one. North America's feed fails until it does.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 3600 },
+          { "id": "bucket", "kind": "blobStorage" },
+          { "id": "dns", "kind": "dns" },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 5, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "xlarge", "instances": 2, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" },
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedFailure": ["availability"]
+    }
+  ]
+}

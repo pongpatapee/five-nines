@@ -13,7 +13,7 @@ import { FIELD_GUIDE_SCRIPT, FieldGuide } from './FieldGuide.tsx';
 import { GradeCard, HintLadderView } from './GradeCard.tsx';
 import { Cross, HandArrow, HandBox, NinesDots, RootCauseCircle, SpeakerMark, Tick } from './ink.tsx';
 import { StickyGradeLogo } from './Logo.tsx';
-import { COMPONENT_NAMES } from './names.ts';
+import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 import { NapkinWorking } from './NapkinWorking.tsx';
 import { NumbersBox, numbersText } from './numbers.tsx';
 import { PostmortemCard } from './PostmortemCard.tsx';
@@ -52,8 +52,10 @@ export const notebookTheme: Theme = {
     homeLong: 'table of contents',
     cover: 'cover',
     tagline: "an engineer's field notebook",
+    regionDark: 'dark',
   },
   componentNames: COMPONENT_NAMES,
+  regionNames: REGION_NAMES,
   ComponentArt: ComponentDoodle,
   BudgetMeter,
   PostmortemCard,

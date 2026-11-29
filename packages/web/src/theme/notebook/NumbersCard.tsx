@@ -37,10 +37,12 @@ function eventName(surprise: RunSurprise): string {
       return `hot key: ${surprise.label}`;
     case 'rateLimit':
       return 'provider rate limit';
+    case 'regionOutage':
+      return 'a region goes dark';
   }
 }
 
-/** A small ink glyph per event: a pulled plug, a restart arrow, a flame, a raised hand. Decorative. */
+/** A small ink glyph per event: a pulled plug, a restart arrow, a flame, a raised hand, a bulb switched off. Decorative. */
 function EventGlyph({ kind }: { kind: RunSurprise['kind'] }) {
   const ink = 'currentColor';
   return (
@@ -72,6 +74,13 @@ function EventGlyph({ kind }: { kind: RunSurprise['kind'] }) {
           <path d="M5,15 L15,5" style={paint(null, ink, 1.8)} strokeLinecap="round" />
         </>
       )}
+      {kind === 'regionOutage' && (
+        <>
+          <path d="M10,2.5 C7,2.5 5,4.8 5,7.5 C5,9.5 6.3,10.6 7,12 L13,12 C13.7,10.6 15,9.5 15,7.5 C15,4.8 13,2.5 10,2.5 Z" style={paint(null, ink, 1.6)} strokeLinejoin="round" />
+          <path d="M7.5,14.5 h5 M8.5,17 h3" style={paint(null, ink, 1.6)} strokeLinecap="round" />
+          <path d="M3,3 L17,17" style={paint(null, ink, 1.8)} strokeLinecap="round" />
+        </>
+      )}
     </svg>
   );
 }
@@ -83,7 +92,9 @@ export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traff
   const spike = spikes[0];
   const r = numbers.requirements;
   const work = [
-    `${formatMs(numbers.cpuMsPerRequest)} CPU each`,
+    ...(numbers.media?.share === 1 ? [] : [`${formatMs(numbers.cpuMsPerRequest)} CPU ${numbers.media ? 'per page' : 'each'}`]),
+    ...(numbers.media ? [numbers.media.share === 1 ? `all ${numbers.media.label}` : `${shareText(numbers.media.share)} ${numbers.media.label}`] : []),
+    ...(numbers.regions ? [`users on ${numbers.regions.users.length} continents`] : []),
     ...(numbers.data
       ? [numbers.data.readShare === 0 ? 'all writes' : `${shareText(numbers.data.readShare)} reads`]
       : []),

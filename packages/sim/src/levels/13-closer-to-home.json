@@ -1,0 +1,153 @@
+{
+  "id": "13-closer-to-home",
+  "title": "Closer to Home",
+  "concept": "Multi-region and latency-based routing",
+  "briefing": [
+    "The home feed is built per viewer, so no edge can keep a copy. Up to 10,000 requests a second, 10 ms of CPU each.",
+    "Half the viewers are in North America, 30% in Europe, 20% in Asia. Each must get an answer within 80 ms (p99). From Europe, us-east-1 is 95 ms away.",
+    "Run servers in several regions, and DNS sends each viewer to the nearest one. Size each region for its own viewers."
+  ],
+  "debrief": [
+    "One region can't be close to everyone. Europe's round trip to Virginia is 95 ms before any work is done.",
+    "Three regions put every viewer 20 ms away, and DNS sends each to the nearest. But traffic follows the viewers: North America needs 50 vCPUs, Asia 20.",
+    "In an interview: serve users from the nearest region, size each region for its own peak, and know what latency-based DNS can't do: it routes by distance, not by load."
+  ],
+  "components": ["appServer", "loadBalancer", "dns"],
+  "durationSec": 180,
+  "seed": 1313,
+  "workload": {
+    "cpuMsPerRequest": 10,
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 4000 },
+      { "atSec": 20, "rps": 10000 },
+      { "atSec": 180, "rps": 10000 }
+    ],
+    "regions": {
+      "offered": ["us-east-1", "eu-west-1", "ap-southeast-1"],
+      "users": [
+        { "near": "us-east-1", "share": 0.5 },
+        { "near": "eu-west-1", "share": 0.3 },
+        { "near": "ap-southeast-1", "share": 0.2 }
+      ]
+    }
+  },
+  "events": [],
+  "requirements": { "p99Ms": 80, "budgetUsdPerMonth": 4800 },
+  "estimate": { "quantity": "vcpusInBusiestRegion", "answer": 50 },
+  "solutions": [
+    {
+      "name": "Three regions, each sized for its viewers",
+      "explanation": "Four xlarge servers in us-east-1, three in eu-west-1, two in ap-southeast-1: every region runs under 80% at the peak.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns" },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 4, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "xlarge", "instances": 2, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "Three regions of large servers",
+      "explanation": "Smaller machines fit each region more closely: eight large in us-east-1, five in eu-west-1, four in ap-southeast-1.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns" },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "large", "instances": 8, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "large", "instances": 5, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "large", "instances": 4, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "One big region",
+      "explanation": "Plenty of servers, all in Virginia. Europe waits 95 ms and Asia 240 ms before any work starts.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer" },
+          { "id": "app", "kind": "appServer", "size": "xlarge", "instances": 9 }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "app" }
+        ]
+      },
+      "expectedFailure": ["latency"]
+    },
+    {
+      "name": "Two regions",
+      "explanation": "Europe gets its own region, Asia doesn't: Asia's viewers cross to Ireland, 190 ms away. A fifth of all requests are late.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns" },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 4, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 5, "region": "eu-west-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" }
+        ]
+      },
+      "expectedFailure": ["latency"]
+    },
+    {
+      "name": "Three equal regions",
+      "explanation": "Three xlarge servers everywhere: Asia idles at 42% while North America needs 50 vCPUs and has 48.",
+      "design": {
+        "nodes": [
+          { "id": "dns", "kind": "dns" },
+          { "id": "lb-us", "kind": "loadBalancer", "region": "us-east-1" },
+          { "id": "app-us", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "us-east-1" },
+          { "id": "lb-eu", "kind": "loadBalancer", "region": "eu-west-1" },
+          { "id": "app-eu", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "eu-west-1" },
+          { "id": "lb-ap", "kind": "loadBalancer", "region": "ap-southeast-1" },
+          { "id": "app-ap", "kind": "appServer", "size": "xlarge", "instances": 3, "region": "ap-southeast-1" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "dns" },
+          { "from": "dns", "to": "lb-us" },
+          { "from": "dns", "to": "lb-eu" },
+          { "from": "dns", "to": "lb-ap" },
+          { "from": "lb-us", "to": "app-us" },
+          { "from": "lb-eu", "to": "app-eu" },
+          { "from": "lb-ap", "to": "app-ap" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    }
+  ]
+}

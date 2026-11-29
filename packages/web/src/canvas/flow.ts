@@ -7,7 +7,9 @@ import {
   type AppServerSpec,
   type BlobStorageSpec,
   type CacheSpec,
+  type CdnSpec,
   type DatabaseSpec,
+  type DnsSpec,
   type Edge,
   type LoadBalancerSpec,
   type NodeSpec,
@@ -36,6 +38,8 @@ export type ShardsNodeData = { kind: 'shards'; spec: ShardsSpec };
 export type QueueNodeData = { kind: 'queue'; spec: QueueSpec };
 export type PaymentProviderNodeData = { kind: 'paymentProvider'; spec: PaymentProviderSpec };
 export type BlobStorageNodeData = { kind: 'blobStorage'; spec: BlobStorageSpec };
+export type CdnNodeData = { kind: 'cdn'; spec: CdnSpec };
+export type DnsNodeData = { kind: 'dns'; spec: DnsSpec; /** Regions it routes to: the "M" in "N/M in rotation". */ targetCount: number };
 
 export type ClientsFlowNode = RFNode<ClientsNodeData, 'clients'>;
 export type AppServerFlowNode = RFNode<AppServerNodeData, 'appServer'>;
@@ -47,6 +51,8 @@ export type ShardsFlowNode = RFNode<ShardsNodeData, 'shards'>;
 export type QueueFlowNode = RFNode<QueueNodeData, 'queue'>;
 export type PaymentProviderFlowNode = RFNode<PaymentProviderNodeData, 'paymentProvider'>;
 export type BlobStorageFlowNode = RFNode<BlobStorageNodeData, 'blobStorage'>;
+export type CdnFlowNode = RFNode<CdnNodeData, 'cdn'>;
+export type DnsFlowNode = RFNode<DnsNodeData, 'dns'>;
 export type DesignFlowNode =
   | ClientsFlowNode
   | AppServerFlowNode
@@ -57,7 +63,9 @@ export type DesignFlowNode =
   | ShardsFlowNode
   | QueueFlowNode
   | PaymentProviderFlowNode
-  | BlobStorageFlowNode;
+  | BlobStorageFlowNode
+  | CdnFlowNode
+  | DnsFlowNode;
 
 export type FlowEdgeData = {
   from: string;
@@ -127,6 +135,14 @@ function componentNode(
       return { ...base, type: 'paymentProvider', data: { kind: 'paymentProvider', spec } };
     case 'blobStorage':
       return { ...base, type: 'blobStorage', data: { kind: 'blobStorage', spec } };
+    case 'cdn':
+      return { ...base, type: 'cdn', data: { kind: 'cdn', spec } };
+    case 'dns':
+      return {
+        ...base,
+        type: 'dns',
+        data: { kind: 'dns', spec, targetCount: draft.design.edges.filter((edge) => edge.from === spec.id).length },
+      };
   }
 }
 

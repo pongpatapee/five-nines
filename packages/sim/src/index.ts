@@ -1,7 +1,9 @@
 export * from './catalog.ts';
 export * from './schema.ts';
 export { validateDesign, type DesignIssue, type IssueCode } from './validate.ts';
-export { designCostUsdPerMonth, nodeCostUsdPerMonth } from './cost.ts';
+export { designCostUsdPerMonth, nodeCostsUsdPerMonth, nodeCostUsdPerMonth, requestsPerMonth, USE_BILLED_KINDS } from './cost.ts';
+export * from './world.ts';
+export { type MediaSummary } from './media.ts';
 export {
   simulate,
   type EdgeFrame,
@@ -34,6 +36,7 @@ export {
   HOT_UTILIZATION,
   peakLoad,
   peakRps,
+  busiestRegion,
   utilizationZone,
   type LoadUnit,
   type NodeLoad,

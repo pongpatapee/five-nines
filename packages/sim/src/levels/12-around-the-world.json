@@ -1,0 +1,100 @@
+{
+  "id": "12-around-the-world",
+  "title": "Around the World",
+  "concept": "CDNs and the speed of light",
+  "briefing": [
+    "One trailer, watched everywhere: up to 4,000 video segments a second. 45% of viewers are in North America, 35% in Europe, 20% in Asia.",
+    "The segments live in an S3 bucket in us-east-1. A viewer's first byte must arrive within 100 ms (p99). From Europe the round trip alone is 95 ms; from Asia, 240 ms.",
+    "A CDN keeps copies at edges next to the viewers. An edge only has what it fetched before, and forgets each copy when its TTL runs out."
+  ],
+  "debrief": [
+    "Straight from the bucket, Europe and Asia wait a round trip across an ocean: 55% of segments arrive late. No server size fixes the speed of light.",
+    "A CDN answers from an edge 10 ms away. Misses still cross the ocean, so the far edges must hit 98%. A one-minute TTL forgets; an hour remembers.",
+    "In an interview: put static content behind a CDN, give it long cache lifetimes, and version the file names so a change is a new object, not a stale one."
+  ],
+  "components": ["blobStorage", "cdn"],
+  "durationSec": 180,
+  "seed": 1212,
+  "workload": {
+    "cpuMsPerRequest": 1,
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 1500 },
+      { "atSec": 20, "rps": 4000 },
+      { "atSec": 180, "rps": 4000 }
+    ],
+    "regions": {
+      "offered": ["us-east-1"],
+      "users": [
+        { "near": "us-east-1", "share": 0.45 },
+        { "near": "eu-west-1", "share": 0.35 },
+        { "near": "ap-southeast-1", "share": 0.2 }
+      ]
+    },
+    "media": {
+      "share": 1,
+      "objects": { "count": 2000, "label": "video segments", "zipf": 0.8, "sizeKb": 2000 }
+    }
+  },
+  "events": [],
+  "requirements": { "p99Ms": 100, "budgetUsdPerMonth": 12000 },
+  "estimate": { "quantity": "edgeHitRateNeeded", "answer": 98.2 },
+  "solutions": [
+    {
+      "name": "CDN with a one-hour TTL",
+      "explanation": "Every edge keeps the whole trailer once it has fetched it. Only the first fetch of each segment crosses the ocean.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 3600 },
+          { "id": "bucket", "kind": "blobStorage" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "CDN with a one-day TTL",
+      "explanation": "Longer still: the segments never change, so nothing is lost by keeping them a day.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 86400 },
+          { "id": "bucket", "kind": "blobStorage" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "Straight from the bucket",
+      "explanation": "Every viewer fetches from us-east-1. Europe waits 125 ms, Asia 270 ms: over half the segments are late.",
+      "design": {
+        "nodes": [{ "id": "bucket", "kind": "blobStorage" }],
+        "edges": [{ "from": "clients", "to": "bucket" }]
+      },
+      "expectedFailure": ["latency"]
+    },
+    {
+      "name": "CDN with a one-minute TTL",
+      "explanation": "Edges forget a segment a minute after fetching it. The less popular ones are gone before anyone asks again, and each miss crosses the ocean.",
+      "design": {
+        "nodes": [
+          { "id": "cdn", "kind": "cdn", "ttlSec": 60 },
+          { "id": "bucket", "kind": "blobStorage" }
+        ],
+        "edges": [
+          { "from": "clients", "to": "cdn" },
+          { "from": "cdn", "to": "bucket" }
+        ]
+      },
+      "expectedFailure": ["latency"]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CLIENTS_ID, QUEUE, REPLICATION, SHARDING } from './catalog.ts';
+import { CLIENTS_ID, DNS, QUEUE, REGION_IDS, REPLICATION, SHARDING } from './catalog.ts';
 
 // ---------------------------------------------------------------------------
 // Designs: what the player builds.
@@ -20,14 +20,25 @@ export const ComponentKindSchema = z.enum([
   'queue',
   'paymentProvider',
   'blobStorage',
+  'cdn',
+  'dns',
 ]);
 export type ComponentKind = z.output<typeof ComponentKindSchema>;
+
+export const RegionIdSchema = z.enum(REGION_IDS);
+
+/**
+ * Where a machine runs, in a level with regions (`workload.regions`). Absent means the level's home region, its first
+ * offered one. Validation turns it away in a level without regions.
+ */
+const RegionFieldSchema = RegionIdSchema.optional();
 
 export const AppServerSpecSchema = z.strictObject({
   id: NodeIdSchema,
   kind: z.literal('appServer'),
   size: z.enum(['small', 'medium', 'large', 'xlarge']),
   instances: z.int().min(1).max(64).default(1),
+  region: RegionFieldSchema,
 });
 export type AppServerSpec = z.output<typeof AppServerSpecSchema>;
 
@@ -37,6 +48,7 @@ export const LoadBalancerSpecSchema = z.strictObject({
   healthCheckIntervalSec: z.int().min(5).max(300).default(30),
   /** Retry a request on another instance when the chosen one refuses the connection. */
   retryOnConnectFailure: z.boolean().default(false),
+  region: RegionFieldSchema,
 });
 export type LoadBalancerSpec = z.output<typeof LoadBalancerSpecSchema>;
 
@@ -118,14 +130,43 @@ export const PaymentProviderSpecSchema = z.strictObject({
 export type PaymentProviderSpec = z.output<typeof PaymentProviderSpecSchema>;
 
 /**
- * Blob storage (S3-like): objects kept by key, paid for by use rather than by machine. In the catalog but not yet in
- * any level (`COMPONENTS_IN_CAMPAIGN`), so validation turns it away everywhere and the engine never runs it.
+ * Blob storage (S3-like): a bucket holding the level's media objects (`workload.media`), paid for by use rather than
+ * by machine. The clients fetch from it directly, or a CDN does on a miss.
  */
 export const BlobStorageSpecSchema = z.strictObject({
   id: NodeIdSchema,
   kind: z.literal('blobStorage'),
+  region: RegionFieldSchema,
 });
 export type BlobStorageSpec = z.output<typeof BlobStorageSpecSchema>;
+
+/**
+ * A CDN (CloudFront-like) in front of a bucket: the clients fetch media from the edge nearest them, and an edge that
+ * doesn't have an object fetches it from the bucket. Global: it has no region.
+ */
+export const CdnSpecSchema = z.strictObject({
+  id: NodeIdSchema,
+  kind: z.literal('cdn'),
+  /** How long an edge keeps a copy before it fetches the object again (the objects' Cache-Control max-age). */
+  ttlSec: z.int().min(1).max(31_536_000).default(60),
+});
+export type CdnSpec = z.output<typeof CdnSpecSchema>;
+
+/**
+ * DNS routing (Route 53-like, latency-based) in front of one entry per region: each area's users go to the nearest
+ * region that passes its health checks. Global: it has no region.
+ */
+export const DnsSpecSchema = z.strictObject({
+  id: NodeIdSchema,
+  kind: z.literal('dns'),
+  healthCheckIntervalSec: z.literal([...DNS.healthCheckIntervalsSec]).default(30),
+  /**
+   * When a region refuses a request (it's dark and DNS hasn't noticed yet), the client retries it once at the
+   * next-nearest region in rotation.
+   */
+  retryOtherRegion: z.boolean().default(false),
+});
+export type DnsSpec = z.output<typeof DnsSpecSchema>;
 
 export const NodeSpecSchema = z.discriminatedUnion('kind', [
   AppServerSpecSchema,
@@ -137,6 +178,8 @@ export const NodeSpecSchema = z.discriminatedUnion('kind', [
   QueueSpecSchema,
   PaymentProviderSpecSchema,
   BlobStorageSpecSchema,
+  CdnSpecSchema,
+  DnsSpecSchema,
 ]);
 export type NodeSpec = z.output<typeof NodeSpecSchema>;
 
@@ -239,6 +282,47 @@ const PaymentWorkloadSchema = z.strictObject({
 });
 export type PaymentWorkload = z.output<typeof PaymentWorkloadSchema>;
 
+const shareSum = (shares: readonly number[]) => Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) < 1e-9;
+
+/**
+ * Where the level's users are, and where it lets the player run machines. Each user is near one region: their round
+ * trip to it is `USER_RTT_MS`, and to any other region that plus the round trip between the two (`REGION_RTT_MS`).
+ */
+const RegionsSchema = z.strictObject({
+  /** Regions the player may run machines in, in the order they are offered. The first is the home region. */
+  offered: z
+    .array(RegionIdSchema)
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, 'Offered regions must be unique.'),
+  /** The users, as shares of all requests by the region they are near. Shares add up to 1. */
+  users: z
+    .array(z.strictObject({ near: RegionIdSchema, share: z.number().gt(0).max(1) }))
+    .min(1)
+    .refine((users) => new Set(users.map((u) => u.near)).size === users.length, 'One entry per area.')
+    .refine((users) => shareSum(users.map((u) => u.share)), 'User shares must add up to 1.'),
+});
+export type Regions = z.output<typeof RegionsSchema>;
+
+/**
+ * Requests for static objects (video segments, thumbnails): fetched from a bucket, directly or through a CDN, and never
+ * touching the app tier. The rest of the traffic, if any, is dynamic requests as in any level.
+ */
+const MediaWorkloadSchema = z.strictObject({
+  /** Share of all requests that fetch an object. 1 is a media-only level. */
+  share: z.number().gt(0).max(1),
+  objects: z.strictObject({
+    /** Distinct objects. */
+    count: z.int().min(1),
+    /** What one object is, plural, as the player reads it: "video segments". */
+    label: z.string().min(1),
+    /** Zipf skew of how requests spread over the objects, as for keys. */
+    zipf: z.number().min(0).max(2),
+    /** One object's size: how many fit in an edge's cache, and what storing them costs. */
+    sizeKb: z.number().positive(),
+  }),
+});
+export type MediaWorkload = z.output<typeof MediaWorkloadSchema>;
+
 const WorkloadSchema = z.strictObject({
   /** CPU time one request needs on an app server. */
   cpuMsPerRequest: z.number().positive(),
@@ -254,6 +338,8 @@ const WorkloadSchema = z.strictObject({
     ),
   data: DataWorkloadSchema.optional(),
   payments: PaymentWorkloadSchema.optional(),
+  regions: RegionsSchema.optional(),
+  media: MediaWorkloadSchema.optional(),
 });
 
 const InstanceFailureEventSchema = z.strictObject({
@@ -288,10 +374,23 @@ const HotKeyEventSchema = z.strictObject({
   label: z.string().min(1),
 });
 
+/**
+ * A whole region goes dark: every app server and load balancer in it stops answering, until `untilSec` if set,
+ * otherwise for the rest of the run. Blob storage rides it out: it is spread across the region's zones.
+ */
+const RegionOutageEventSchema = z.strictObject({
+  atSec: z.number().min(0),
+  kind: z.literal('regionOutage'),
+  untilSec: z.number().positive().optional(),
+  /** "busiest" is the region whose app servers receive the most requests (first in offered order on ties). */
+  target: z.strictObject({ pick: z.literal('busiest') }),
+});
+
 export const ScenarioEventSchema = z.discriminatedUnion('kind', [
   InstanceFailureEventSchema,
   CacheRestartEventSchema,
   HotKeyEventSchema,
+  RegionOutageEventSchema,
 ]);
 export type ScenarioEvent = z.output<typeof ScenarioEventSchema>;
 
@@ -350,6 +449,18 @@ export const EstimateSchema = z.discriminatedUnion('quantity', [
    * deadline: peak rate × spike length ÷ (deadline + spike length).
    */
   z.strictObject({ quantity: z.literal('queueDrainRateNeeded'), answer: z.number().positive() }),
+  /**
+   * The hit rate, in percent, the CDN's edges must reach for the users whose misses are slower than the p99 limit, so
+   * that at most 1 request in 100 is slow: 1 − 1% ÷ their share of requests. Media-only levels.
+   */
+  z.strictObject({ quantity: z.literal('edgeHitRateNeeded'), answer: z.number().min(0).max(100) }),
+  /** vCPUs kept busy at the peak in the region whose users send the most requests: peak × their share × CPU time. */
+  z.strictObject({ quantity: z.literal('vcpusInBusiestRegion'), answer: z.number().positive() }),
+  /**
+   * vCPUs kept busy at the peak in the region that takes over when the busiest goes dark: the region nearest the
+   * busiest area's users, serving its own users and theirs. Dynamic requests only.
+   */
+  z.strictObject({ quantity: z.literal('vcpusForSurvivor'), answer: z.number().positive() }),
 ]);
 export type Estimate = z.output<typeof EstimateSchema>;
 export type EstimateQuantity = Estimate['quantity'];
@@ -389,10 +500,25 @@ export const LevelSchema = z
     antiSolutions: z.array(AntiSolutionSchema).default([]),
   })
   .superRefine((level, ctx) => {
-    const { data, payments } = level.workload;
+    const { data, payments, regions, media } = level.workload;
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
     if (data && payments) {
       // Each request would fail independently at both, and be counted twice. No level needs both yet.
-      ctx.addIssue({ code: 'custom', message: 'A level has a data workload or payments, not both.' });
+      issue('A level has a data workload or payments, not both.');
+    }
+    if (regions && (data || payments)) {
+      // A data tier across regions (cross-region queries, replication, partitions) is a lesson of its own, for later.
+      issue('A level with regions has no data tier or payments yet.');
+    }
+    if (media && !regions) issue('A level with media needs regions: where its users are decides what the CDN is for.');
+    for (const kind of ['cdn', 'dns'] as const) {
+      if (level.components.includes(kind) && !regions) issue(`A level that offers ${kind} needs regions.`);
+    }
+    if ((level.components.includes('cdn') || level.components.includes('blobStorage')) && !media) {
+      issue('A level that offers a CDN or blob storage needs media to serve.');
+    }
+    if (level.events.some((event) => event.kind === 'regionOutage') && !regions) {
+      issue('A region outage needs a level with regions.');
     }
     const shardKeys = new Set(data?.shardKeys?.map((key) => key.id) ?? []);
     for (const event of level.events) {
@@ -401,6 +527,9 @@ export const LevelSchema = z
       }
       if (event.kind === 'hotKey' && event.untilSec <= event.atSec) {
         ctx.addIssue({ code: 'custom', message: 'A hot key event must end after it starts.' });
+      }
+      if (event.kind === 'regionOutage' && event.untilSec !== undefined && event.untilSec <= event.atSec) {
+        issue('A region outage must end after it starts.');
       }
     }
   });

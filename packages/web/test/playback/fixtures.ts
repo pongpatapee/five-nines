@@ -35,13 +35,14 @@ export function syntheticSimulation(offered: number[], failed: number[]): Simula
     totalRequests,
     failedRequests,
     availability: 1 - failedRequests / totalRequests,
-    latency: { p50Ms: 10, p99Ms: 20 },
+    latency: { p50Ms: 10, p99Ms: 20, p99MsByArea: {} },
     causes: [],
     errorBudgetExhaustedAtSec: null,
     events: [],
     timeline,
     dataTier: { cacheHitRate: {}, peakReplicationLagSec: {} },
     payments: { peakQueueDepth: {}, peakQueueWaitSec: {} },
+    media: { cdnHitRate: {}, edgeHitRate: {} },
   };
 }
 

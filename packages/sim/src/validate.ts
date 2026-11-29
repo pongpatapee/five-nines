@@ -1,5 +1,6 @@
 import { CLIENTS_ID, COMPONENT_LABELS } from './catalog.ts';
 import { topologicalOrder } from './graph.ts';
+import { dynamicShare, MEDIA_ENTRY_KINDS, regionOf } from './world.ts';
 import type { Design, Edge, Level, NodeSpec } from './schema.ts';
 
 export type IssueCode =
@@ -26,6 +27,13 @@ export type IssueCode =
   | 'needs_payment'
   | 'needs_provider'
   | 'multiple_providers'
+  | 'needs_media_entry'
+  | 'multiple_media_entries'
+  | 'needs_origin'
+  | 'multiple_buckets'
+  | 'region_not_offered'
+  | 'region_mismatch'
+  | 'duplicate_region'
   | 'unreachable';
 
 export interface DesignIssue {
@@ -76,19 +84,32 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
     edges.push(edge);
   }
 
-  const entries = edges.filter((edge) => edge.from === CLIENTS_ID);
+  // The clients send dynamic requests to one entry, and media requests (in a level with media) to another.
+  const hasMedia = level.workload.media !== undefined;
+  const hasDynamic = dynamicShare(level) > 0;
+  const allEntries = edges.filter((edge) => edge.from === CLIENTS_ID);
+  const isMediaEntry = (edge: Edge) => MEDIA_ENTRY_KINDS.includes(byId.get(edge.to)!.kind);
+  const entries = allEntries.filter((edge) => !isMediaEntry(edge));
+  const mediaEntries = allEntries.filter(isMediaEntry);
   for (const entry of entries) {
     const kind = byId.get(entry.to)!.kind;
-    if (kind !== 'appServer' && kind !== 'loadBalancer') {
+    if (kind !== 'appServer' && kind !== 'loadBalancer' && kind !== 'dns') {
       report(
         'error',
         'entry_not_allowed',
         `The clients can't talk to ${label(kind)} directly. Requests go to an app server (or a load balancer) first.`,
         entry.to,
       );
+    } else if (!hasDynamic) {
+      report(
+        'error',
+        'entry_not_allowed',
+        `Every request here fetches media, so nothing goes to ${entry.to}. Send the clients to the CDN or the bucket.`,
+        entry.to,
+      );
     }
   }
-  if (entries.length === 0) {
+  if (hasDynamic && entries.length === 0) {
     report('error', 'no_entry', 'Connect the clients to a component so traffic has somewhere to go.');
   } else if (entries.length > 1) {
     report(
@@ -96,6 +117,11 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
       'multiple_entries',
       'The clients can only send traffic to one component. Put a load balancer in front to spread it.',
     );
+  }
+  if (hasMedia && mediaEntries.length === 0) {
+    report('error', 'needs_media_entry', 'Connect the clients to the CDN or the bucket, so media requests have somewhere to go.');
+  } else if (mediaEntries.length > 1) {
+    report('error', 'multiple_media_entries', 'The clients fetch media from one place: the CDN, or the bucket itself.');
   }
 
   const internal = edges.filter((edge) => edge.from !== CLIENTS_ID);
@@ -115,6 +141,22 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
   const providers = [...byId.values()].filter((node) => node.kind === 'paymentProvider');
   for (const extra of providers.slice(1)) {
     report('error', 'multiple_providers', `${extra.id} is a second payment provider. There's only one, and its rate limit is shared.`, extra.id);
+  }
+  const buckets = [...byId.values()].filter((node) => node.kind === 'blobStorage');
+  for (const extra of buckets.slice(1)) {
+    report('error', 'multiple_buckets', `${extra.id} is a second bucket. The media lives in one: connect everything to that.`, extra.id);
+  }
+
+  // Regions: a machine runs in one the level offers, and a load balancer only reaches app servers in its own.
+  const offered = level.workload.regions?.offered;
+  for (const node of byId.values()) {
+    const region = 'region' in node ? node.region : undefined;
+    if (region === undefined) continue;
+    if (!offered) {
+      report('error', 'region_not_offered', `${node.id} names a region, but this level runs in one place.`, node.id);
+    } else if (!offered.includes(region)) {
+      report('error', 'region_not_offered', `${node.id} is in ${region}, which this level doesn't offer: ${offered.join(', ')}.`, node.id);
+    }
   }
 
   const hasData = level.workload.data !== undefined;
@@ -137,7 +179,54 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
               `${node.id} can only balance traffic across app servers, not ${label(target.kind)}.`,
               node.id,
             );
+          } else if (regionOf(target, level) !== regionOf(node, level)) {
+            report(
+              'error',
+              'region_mismatch',
+              `${node.id} is in ${regionOf(node, level)}, but ${target.id} is in ${regionOf(target, level)}. A load balancer spreads traffic within its own region.`,
+              node.id,
+            );
           }
+        }
+        break;
+      }
+      case 'dns': {
+        if (outgoing.length === 0) {
+          report('error', 'no_targets', `${node.id} has no region to send users to. Connect it to a load balancer in each region.`, node.id);
+        }
+        const seenRegions = new Map<string, string>();
+        for (const target of targets) {
+          if (target.kind !== 'loadBalancer' && target.kind !== 'appServer') {
+            report('error', 'invalid_target', `${node.id} sends users to a region's load balancer or app server, not to ${label(target.kind)}.`, node.id);
+            continue;
+          }
+          const region = regionOf(target, level)!;
+          const other = seenRegions.get(region);
+          if (other !== undefined) {
+            report(
+              'error',
+              'duplicate_region',
+              `${node.id} sends users to both ${other} and ${target.id} in ${region}. Give it one entry per region: a load balancer.`,
+              node.id,
+            );
+          }
+          seenRegions.set(region, target.id);
+        }
+        break;
+      }
+      case 'cdn': {
+        const origins = targets.filter((target) => target.kind === 'blobStorage');
+        for (const target of targets.filter((target) => target.kind !== 'blobStorage')) {
+          report('error', 'invalid_target', `${node.id} fetches its misses from a bucket, not from ${label(target.kind)}.`, node.id);
+        }
+        if (origins.length === 0) {
+          report('error', 'needs_origin', `${node.id} has nowhere to fetch a missing object from. Connect it to the bucket.`, node.id);
+        }
+        break;
+      }
+      case 'blobStorage': {
+        if (outgoing.length > 0) {
+          report('error', 'unexpected_outgoing', `${node.id} only answers requests for its objects; it can't send traffic on.`, node.id);
         }
         break;
       }
@@ -255,10 +344,14 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
     }
   }
 
-  const entry = entries[0]?.to;
-  if (entry !== undefined && entries.length === 1) {
-    const reachable = new Set([entry]);
-    const frontier = [entry];
+  const starts = [
+    ...(entries.length === 1 ? [entries[0]!.to] : []),
+    ...(mediaEntries.length === 1 ? [mediaEntries[0]!.to] : []),
+  ];
+  const entriesSettled = entries.length <= 1 && mediaEntries.length <= 1 && starts.length > 0;
+  if (entriesSettled) {
+    const reachable = new Set(starts);
+    const frontier = [...starts];
     while (frontier.length > 0) {
       const id = frontier.pop()!;
       for (const edge of internal) {

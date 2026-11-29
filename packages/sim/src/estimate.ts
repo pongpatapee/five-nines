@@ -6,16 +6,19 @@ import {
   APP_SERVER_SIZES,
   CACHE_SIZES,
   CACHE_TTLS,
+  CDN_TTLS,
   CLIENTS_ID,
   DATABASE_SIZES,
   type AppServerSize,
   type CacheSize,
   type DatabaseSize,
+  type RegionId,
 } from './catalog.ts';
 import { interpolate } from './math.ts';
 import { popularity, type Popularity } from './numbers.ts';
 import { COMFORTABLE_UTILIZATION, HOT_UTILIZATION, peakLoad, peakRps } from './peak-load.ts';
 import type { ComponentKind, Design, Estimate, Level } from './schema.ts';
+import { byDistance, dynamicShare, edgeMissMs, homeRegion, mediaShare, userAreas } from './world.ts';
 
 /** An estimate within this share of the answer, either side, earns the bonus mark. */
 export const ESTIMATE_TOLERANCE = 0.1;
@@ -120,6 +123,37 @@ export type EstimateWorking =
       spikeSec: number;
       deadlineSec: number;
       /** Orders per second. */
+      result: number;
+    }
+  | {
+      quantity: 'edgeHitRateNeeded';
+      p99Ms: number;
+      bucketRegion: RegionId;
+      /** The areas whose misses take longer than the p99 limit, with that time. */
+      farAreas: readonly { near: RegionId; share: number; missMs: number }[];
+      /** Their share of all requests. */
+      farShare: number;
+      /** Percent. */
+      result: number;
+    }
+  | {
+      quantity: 'vcpusInBusiestRegion';
+      peakRps: number;
+      /** The area whose users send the most requests, and their share. */
+      area: RegionId;
+      share: number;
+      cpuMsPerRequest: number;
+      result: number;
+    }
+  | {
+      quantity: 'vcpusForSurvivor';
+      /** All requests at the peak, and the share that is media (not served by the app tier). */
+      peakRps: number;
+      mediaShare: number;
+      /** The busiest area, whose region goes dark, and the region its users fail over to. */
+      dark: { near: RegionId; share: number };
+      survivor: { near: RegionId; share: number };
+      cpuMsPerRequest: number;
       result: number;
     };
 
@@ -269,8 +303,49 @@ export function workEstimate(level: Level, estimate: Estimate): EstimateWorking 
         result: (peak * spikeSec) / (deadlineSec + spikeSec),
       };
     }
+    case 'edgeHitRateNeeded': {
+      const bucketRegion = homeRegion(level)!;
+      const p99Ms = level.requirements.p99Ms;
+      const farAreas = userAreas(level)
+        .map((area) => ({ near: area.near, share: area.share, missMs: edgeMissMs(area.near, bucketRegion) }))
+        .filter((area) => area.missMs > p99Ms);
+      const farShare = farAreas.reduce((total, area) => total + area.share, 0) * mediaShare(level);
+      const result = farShare > SLOW_ALLOWANCE ? (1 - SLOW_ALLOWANCE / farShare) * 100 : 0;
+      return { quantity: estimate.quantity, p99Ms, bucketRegion, farAreas, farShare, result };
+    }
+    case 'vcpusInBusiestRegion': {
+      const busiest = userAreas(level).reduce((a, b) => (b.share > a.share ? b : a));
+      const rps = peak * dynamicShare(level);
+      return {
+        quantity: estimate.quantity,
+        peakRps: rps,
+        area: busiest.near,
+        share: busiest.share,
+        cpuMsPerRequest,
+        result: (rps * busiest.share * cpuMsPerRequest) / 1000,
+      };
+    }
+    case 'vcpusForSurvivor': {
+      const areas = userAreas(level);
+      const dark = areas.reduce((a, b) => (b.share > a.share ? b : a));
+      const others = areas.filter((area) => area !== dark);
+      const survivor = byDistance(dark.near, others, (area) => area.near)[0]!;
+      const rps = peak * dynamicShare(level) * (dark.share + survivor.share);
+      return {
+        quantity: estimate.quantity,
+        peakRps: peak,
+        mediaShare: mediaShare(level),
+        dark: { near: dark.near, share: dark.share },
+        survivor: { near: survivor.near, share: survivor.share },
+        cpuMsPerRequest,
+        result: (rps * cpuMsPerRequest) / 1000,
+      };
+    }
   }
 }
+
+/** The share of requests the p99 lets be slower than its limit: 1 in 100. */
+const SLOW_ALLOWANCE = 0.01;
 
 /** Whether a guess is close enough for the bonus mark: within `ESTIMATE_TOLERANCE` of the answer. */
 export function isCloseEstimate(guess: number, answer: number): boolean {
@@ -356,7 +431,30 @@ export type NapkinStep =
   /** The last order arrives at the end of the spike and has the deadline after that: the time to charge them all. */
   | { kind: 'drainWindow'; spikeSec: number; deadlineSec: number; result: number }
   /** Orders ÷ time: the drain rate. */
-  | { kind: 'drainRate'; orders: number; windowSec: number; result: number };
+  | { kind: 'drainRate'; orders: number; windowSec: number; result: number }
+  /** The users near one region send their share of the peak. */
+  | { kind: 'areaTraffic'; area: RegionId; rps: number; share: number; result: number }
+  /** The p99 limit lets 1 request in 100 be slower than it: `result` is that 1, in percent. */
+  | { kind: 'slowAllowance'; p99Ms: number; result: number }
+  /**
+   * Only the far users' misses are slow, so the allowance is spread over their requests alone: the share of those that
+   * may miss, in percent.
+   */
+  | { kind: 'farMissShare'; allowance: number; farShare: number; result: number }
+  /** Everything else must be a hit: the edge hit rate, in percent. */
+  | { kind: 'edgeHitRate'; missShare: number; result: number }
+  /** Media never reaches the app servers: the rest is the dynamic requests. */
+  | { kind: 'dynamicTraffic'; rps: number; mediaShare: number; result: number }
+  /** When the busiest region goes dark, its users join the nearest other region's own. */
+  | {
+      kind: 'failoverTraffic';
+      rps: number;
+      dark: { near: RegionId; share: number };
+      survivor: { near: RegionId; share: number };
+      /** The two areas together. */
+      combinedShare: number;
+      result: number;
+    };
 
 /** What the answer means for the design, with the numbers that say so. */
 export type NapkinTakeaway =
@@ -395,7 +493,12 @@ export type NapkinTakeaway =
   /** Several databases' worth of reads at once, the moment the cache empties: the stampede. */
   | { kind: 'stampede'; times: number }
   /** Normal traffic keeps arriving on top of the spike. */
-  | { kind: 'normalTraffic'; drainRate: number; normalRps: number };
+  | { kind: 'normalTraffic'; drainRate: number; normalRps: number }
+  /**
+   * What each TTL on offer gets the far users' edges at the peak (percent), against the hit rate needed: an edge
+   * forgets an object when its TTL runs out, however popular.
+   */
+  | { kind: 'edgeTtl'; needed: number; options: readonly { ttlSec: number; hitRate: number }[] };
 
 /** How a number the working starts from is written, so it can be found in the question or the level's numbers. */
 export type NapkinGivenUnit = 'count' | 'percent' | 'ms' | 'seconds' | 'clock' | 'ratio';
@@ -752,7 +855,102 @@ export function solveEstimate(level: Level, estimate: Estimate): NapkinSolution 
         },
       };
     }
+    case 'edgeHitRateNeeded': {
+      const allowance = SLOW_ALLOWANCE * 100;
+      const missShare = working.farShare > 0 ? allowance / working.farShare : 100;
+      return {
+        working,
+        givens: [percent(working.farShare), { value: working.p99Ms, unit: 'ms' }],
+        steps: [
+          { kind: 'slowAllowance', p99Ms: working.p99Ms, result: allowance },
+          { kind: 'farMissShare', allowance, farShare: working.farShare, result: missShare },
+          { kind: 'edgeHitRate', missShare, result: working.result },
+        ],
+        takeaway: {
+          kind: 'edgeTtl',
+          needed: working.result,
+          options: CDN_TTLS.map((ttlSec) => ({ ttlSec, hitRate: farEdgeHitRate(level, working, ttlSec) * 100 })),
+        },
+      };
+    }
+    case 'vcpusInBusiestRegion': {
+      const areaRps = working.peakRps * working.share;
+      const cpuMsPerSec = areaRps * working.cpuMsPerRequest;
+      return {
+        working,
+        givens: [count(working.peakRps), percent(working.share), { value: working.cpuMsPerRequest, unit: 'ms' }],
+        steps: [
+          peak,
+          { kind: 'areaTraffic', area: working.area, rps: working.peakRps, share: working.share, result: areaRps },
+          { kind: 'cpuWork', rps: areaRps, cpuMsPerRequest: working.cpuMsPerRequest, result: cpuMsPerSec },
+          { kind: 'vcpusBusy', cpuMsPerSec, result: working.result },
+        ],
+        takeaway: {
+          kind: 'vcpuHeadroom',
+          vcpus: working.result,
+          atHot: working.result / HOT_UTILIZATION,
+          atComfortable: working.result / COMFORTABLE_UTILIZATION,
+        },
+      };
+    }
+    case 'vcpusForSurvivor':
+      return survivorSolution(working, peak);
   }
+}
+
+/** The worked solution for the survivor's vCPUs: the dynamic share, the two areas' users, then CPU time. */
+function survivorSolution(working: Extract<EstimateWorking, { quantity: 'vcpusForSurvivor' }>, peak: NapkinStep): NapkinSolution {
+  const dynamicRps = working.peakRps * (1 - working.mediaShare);
+  const failoverRps = dynamicRps * (working.dark.share + working.survivor.share);
+  const cpuMsPerSec = failoverRps * working.cpuMsPerRequest;
+  return {
+    working,
+    givens: [
+      { value: working.peakRps, unit: 'count' },
+      { value: working.mediaShare, unit: 'percent' },
+      { value: working.dark.share, unit: 'percent' },
+      { value: working.survivor.share, unit: 'percent' },
+      { value: working.cpuMsPerRequest, unit: 'ms' },
+    ],
+    steps: [
+      peak,
+      { kind: 'dynamicTraffic', rps: working.peakRps, mediaShare: working.mediaShare, result: dynamicRps },
+      {
+        kind: 'failoverTraffic',
+        rps: dynamicRps,
+        dark: working.dark,
+        survivor: working.survivor,
+        combinedShare: working.dark.share + working.survivor.share,
+        result: failoverRps,
+      },
+      { kind: 'cpuWork', rps: failoverRps, cpuMsPerRequest: working.cpuMsPerRequest, result: cpuMsPerSec },
+      { kind: 'vcpusBusy', cpuMsPerSec, result: working.result },
+    ],
+    takeaway: {
+      kind: 'vcpuHeadroom',
+      vcpus: working.result,
+      atHot: working.result / HOT_UTILIZATION,
+      atComfortable: working.result / COMFORTABLE_UTILIZATION,
+    },
+  };
+}
+
+/** The far users' edges' hit rate at the peak with this TTL, weighted by their shares (`peakLoad`'s reading). */
+function farEdgeHitRate(level: Level, working: Extract<EstimateWorking, { quantity: 'edgeHitRateNeeded' }>, ttlSec: number): number {
+  const design: Design = {
+    nodes: [
+      { id: 'cdn', kind: 'cdn', ttlSec },
+      { id: 'bucket', kind: 'blobStorage' },
+    ],
+    edges: [
+      { from: CLIENTS_ID, to: 'cdn' },
+      { from: 'cdn', to: 'bucket' },
+    ],
+  };
+  const rates = peakLoad(level, design).nodes.cdn?.edgeHitRates ?? {};
+  const total = working.farAreas.reduce((sum, area) => sum + area.share, 0);
+  if (total === 0) return 0;
+  return working.farAreas.reduce((sum, area) => sum + area.share * (rates[area.near] ?? 0), 0) / total;
 }
 
 /** The next database size down, or null for the smallest. */

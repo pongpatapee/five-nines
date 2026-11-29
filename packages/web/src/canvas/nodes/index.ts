@@ -6,6 +6,8 @@ import type { ComponentKind } from '@five-nines/sim';
 import type { NodeTypes } from '@xyflow/react';
 import { AppServerNode } from './AppServerNode.tsx';
 import { BlobStorageNode } from './BlobStorageNode.tsx';
+import { CdnNode } from './CdnNode.tsx';
+import { DnsNode } from './DnsNode.tsx';
 import { CacheNode } from './CacheNode.tsx';
 import { ClientsNode } from './ClientsNode.tsx';
 import { DatabaseNode } from './DatabaseNode.tsx';
@@ -25,6 +27,8 @@ const COMPONENT_NODES = {
   queue: QueueNode,
   paymentProvider: PaymentProviderNode,
   blobStorage: BlobStorageNode,
+  cdn: CdnNode,
+  dns: DnsNode,
 } satisfies Record<ComponentKind, unknown>;
 
 export const NODE_TYPES: NodeTypes = { clients: ClientsNode, ...COMPONENT_NODES };

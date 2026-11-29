@@ -19,6 +19,7 @@ export const {
   CastLine,
   words,
   componentNames,
+  regionNames,
   ComponentArt,
   BudgetMeter,
   PostmortemCard,

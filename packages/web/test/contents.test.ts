@@ -16,7 +16,8 @@ const passed = (...titles: string[]): Record<string, Grade> => Object.fromEntrie
 const CHAPTER_1 = ['Hello, Traffic', 'Scale Out', 'Pull the Plug', 'Everything Links'];
 const CHAPTER_2 = ['Read All About It', 'Cache Miss', 'Bank Balance'];
 const CHAPTER_3 = ['The Write Wall', 'Thundering Herd', 'Stale Prices', 'Flash Sale'];
-const LADDER = ['Synergy Intern', '10x Engineer', 'Paradigm Architect', 'Chief Disruption Officer'];
+const CHAPTER_4 = ['Around the World', 'Closer to Home', 'Lights Out', 'Everything Tube'];
+const LADDER = ['Synergy Intern', '10x Engineer', 'Paradigm Architect', 'Chief Disruption Officer', 'Engineer'];
 
 describe('selecting a page on the map', () => {
   it('steps through the pages in play order with the arrows, and stops at the ends', () => {
@@ -73,15 +74,16 @@ describe('selecting a page on the map', () => {
 describe('the career ladder', () => {
   const states = (best: Record<string, Grade>) => career(best).ladder.map((rung) => rung.state);
 
-  it('climbs from Synergy Intern to Chief Disruption Officer, one rung a written chapter', () => {
+  it('climbs from Synergy Intern to Engineer, one rung a written chapter', () => {
     expect(career({}).ladder.map((rung) => rung.title)).toEqual(LADDER);
   });
 
   it('marks the rank, ticks the rungs below and keeps the rest ahead', () => {
-    expect(states({})).toEqual(['current', 'ahead', 'ahead', 'ahead']);
-    expect(states(passed(...CHAPTER_1))).toEqual(['earned', 'current', 'ahead', 'ahead']);
-    expect(states(passed(...CHAPTER_1, ...CHAPTER_2))).toEqual(['earned', 'earned', 'current', 'ahead']);
-    expect(states(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3))).toEqual(['earned', 'earned', 'earned', 'current']);
+    expect(states({})).toEqual(['current', 'ahead', 'ahead', 'ahead', 'ahead']);
+    expect(states(passed(...CHAPTER_1))).toEqual(['earned', 'current', 'ahead', 'ahead', 'ahead']);
+    expect(states(passed(...CHAPTER_1, ...CHAPTER_2))).toEqual(['earned', 'earned', 'current', 'ahead', 'ahead']);
+    expect(states(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3))).toEqual(['earned', 'earned', 'earned', 'current', 'ahead']);
+    expect(states(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4))).toEqual(['earned', 'earned', 'earned', 'earned', 'current']);
   });
 
   it('names what earns the next promotion, by the rule in progression/promotion.ts', () => {
@@ -102,7 +104,8 @@ describe('the career ladder', () => {
       total: 3,
     });
     expect(career(passed(...CHAPTER_1, ...CHAPTER_2)).next).toMatchObject({ title: 'Chief Disruption Officer', levelTitle: 'Flash Sale' });
-    expect(career(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3)).next).toBeNull();
+    expect(career(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3)).next).toMatchObject({ title: 'Engineer', levelTitle: 'Everything Tube', total: 4 });
+    expect(career(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4)).next).toBeNull();
   });
 
   it("points the next step at the promotion level's place on the map", () => {
@@ -151,7 +154,7 @@ describe('the staff ID card', () => {
   });
 
   it('says so at the top of the ladder, with no next step', () => {
-    const html = render(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3));
+    const html = render(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4));
     expect(html).toContain(PROFILE_CARD.top);
     expect(html).not.toContain('role="progressbar"');
   });

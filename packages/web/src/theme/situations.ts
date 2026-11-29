@@ -6,15 +6,18 @@
 import {
   CLIENTS_ID,
   designCostUsdPerMonth,
+  DNS,
   HEALTH_CHECK,
   levelNumbers,
   LOAD_BALANCER,
-  nodeCostUsdPerMonth,
+  nodeCostsUsdPerMonth,
   peakLoad,
+  regionOf,
   type Chapter,
   type ComponentKind,
   type Design,
   type DesignIssue,
+  type DnsSpec,
   type FailureReason,
   type Grade,
   type Level,
@@ -22,6 +25,7 @@ import {
   type LoadBalancerSpec,
   type QueueSpec,
   type ReadReplicasSpec,
+  type RegionId,
   type SimEvent,
   type SimulationResult,
   type TimelineFrame,
@@ -41,6 +45,7 @@ export type LevelStress =
   | { kind: 'crash'; atSec: number }
   | { kind: 'cacheRestart'; atSec: number }
   | { kind: 'hotKey'; atSec: number; label: string; share: number }
+  | { kind: 'regionOutage'; atSec: number }
   | { kind: 'readAfterWrite'; share: number }
   | { kind: 'staleness'; limitSec: number }
   | { kind: 'spike'; atSec: number; peakRps: number }
@@ -56,6 +61,8 @@ export function levelStress(level: Level): LevelStress | null {
       return { kind: 'cacheRestart', atSec: event.atSec };
     case 'hotKey':
       return { kind: 'hotKey', atSec: event.atSec, label: event.label, share: event.share };
+    case 'regionOutage':
+      return { kind: 'regionOutage', atSec: event.atSec };
     case undefined:
       break;
   }
@@ -140,6 +147,9 @@ export function eventCaption(event: SimEvent, script: CastScript): { text: strin
   if (event.kind === 'hotKeyStarted' && event.label !== undefined) {
     return { text: script.troublemakerHotKey(event.label), byTroublemaker: true };
   }
+  if (event.kind === 'regionDown' && event.region !== undefined) {
+    return { text: script.troublemakerRegionOutage(event.region), byTroublemaker: true };
+  }
   return { text: event.message, byTroublemaker: false };
 }
 
@@ -147,7 +157,8 @@ export function eventCaption(event: SimEvent, script: CastScript): { text: strin
 export type Strike =
   | { kind: 'crash'; nodeId: string; instance: number; atSec: number }
   | { kind: 'cacheRestart'; nodeId: string; atSec: number }
-  | { kind: 'hotKey'; nodeId: string; label: string; atSec: number };
+  | { kind: 'hotKey'; nodeId: string; label: string; atSec: number }
+  | { kind: 'regionOutage'; nodeId: string; region: RegionId; atSec: number };
 
 /** How long a strike's note stays pinned to its node during playback, in simulated seconds. */
 export const STRIKE_NOTE_SEC = 12;
@@ -155,11 +166,16 @@ export const STRIKE_NOTE_SEC = 12;
 /**
  * The troublemaker's strikes still worth a note at `timeSec`: struck within the last `STRIKE_NOTE_SEC`, the latest
  * per node. A hot key concerns the whole data set rather than one node, so its note goes on the design's shards (or,
- * failing that, its database).
+ * failing that, its database). A region outage goes on the dark region's first load balancer (or app server): `level`
+ * says where unplaced machines run.
  */
-export function recentStrikes(events: readonly SimEvent[], timeSec: number, design: Design): Strike[] {
+export function recentStrikes(events: readonly SimEvent[], timeSec: number, design: Design, level?: Level): Strike[] {
   const byNode = new Map<string, Strike>();
   const dataNode = design.nodes.find((node) => node.kind === 'shards') ?? design.nodes.find((node) => node.kind === 'database');
+  const regionEntry = (region: RegionId) => {
+    const inRegion = design.nodes.filter((node) => level !== undefined && regionOf(node, level) === region);
+    return inRegion.find((node) => node.kind === 'loadBalancer') ?? inRegion.find((node) => node.kind === 'appServer');
+  };
   for (const event of events) {
     if (event.atSec > timeSec || timeSec - event.atSec > STRIKE_NOTE_SEC) continue;
     let strike: Strike | null = null;
@@ -169,6 +185,9 @@ export function recentStrikes(events: readonly SimEvent[], timeSec: number, desi
       strike = { kind: 'cacheRestart', nodeId: event.nodeId, atSec: event.atSec };
     } else if (event.kind === 'hotKeyStarted' && event.label !== undefined && dataNode) {
       strike = { kind: 'hotKey', nodeId: dataNode.id, label: event.label, atSec: event.atSec };
+    } else if (event.kind === 'regionDown' && event.region !== undefined) {
+      const entry = regionEntry(event.region);
+      if (entry) strike = { kind: 'regionOutage', nodeId: entry.id, region: event.region, atSec: event.atSec };
     }
     if (strike) byNode.set(strike.nodeId, strike);
   }
@@ -346,6 +365,8 @@ export type HintTopic =
   | 'rateLimit'
   | 'queueFull'
   | 'deadline'
+  | 'regionDown'
+  | 'throttled'
   | 'latency'
   | 'budget';
 
@@ -356,6 +377,8 @@ export const HINT_TOPICS: readonly HintTopic[] = [
   'rateLimit',
   'queueFull',
   'deadline',
+  'regionDown',
+  'throttled',
   'latency',
   'budget',
 ];
@@ -420,7 +443,35 @@ export type FailureStory =
       workerRps: number;
       workers: number;
     }
-  | { topic: 'latency'; p99Ms: number | null; requiredMs: number; worst: LatencySituation | null }
+  | {
+      topic: 'regionDown';
+      /** Where the requests died: the dark region's entry. */
+      nodeId: string;
+      region: RegionId | null;
+      firstAtSec: number;
+      /** DNS in front, its check interval, and when it took the dark region out (null if it never did). */
+      dns: { id: string; healthCheckIntervalSec: number; checksToRemove: number; removedAtSec: number | null; retries: boolean } | null;
+      /** Requests lost to the dark region, over all requests. */
+      lostShare: number;
+    }
+  | {
+      topic: 'throttled';
+      nodeId: string;
+      firstAtSec: number;
+      /** The most GETs a second the bucket was sent, and its limit. */
+      peakGetsRps: number;
+      limitRps: number;
+      /** Whether a CDN was in front of it. */
+      behindCdn: boolean;
+    }
+  | {
+      topic: 'latency';
+      p99Ms: number | null;
+      requiredMs: number;
+      worst: LatencySituation | null;
+      /** In a level with regions: the users with the worst p99, and that p99. Null elsewhere. */
+      slowestArea: { area: RegionId; p99Ms: number } | null;
+    }
   | {
       topic: 'budget';
       costUsdPerMonth: number;
@@ -440,10 +491,12 @@ export function failureStory(level: Level, design: Design, evaluation: GradedEva
         p99Ms: checks.latency.p99Ms,
         requiredMs: checks.latency.requiredMs,
         worst: worstLatency(simulation.timeline, checks.latency.requiredMs),
+        slowestArea: slowestArea(simulation),
       };
     case 'budget': {
+      const costs = nodeCostsUsdPerMonth(design, level);
       const priciest = design.nodes
-        .map((node) => ({ nodeId: node.id, usdPerMonth: nodeCostUsdPerMonth(node) }))
+        .map((node) => ({ nodeId: node.id, usdPerMonth: costs[node.id] ?? 0 }))
         .reduce<{ nodeId: string; usdPerMonth: number } | null>((best, n) => (best && best.usdPerMonth >= n.usdPerMonth ? best : n), null);
       return {
         topic: 'budget',
@@ -460,9 +513,45 @@ export function failureStory(level: Level, design: Design, evaluation: GradedEva
   const kindOf = (id: string): ComponentKind => design.nodes.find((node) => node.id === id)?.kind ?? 'appServer';
   if (!cause) {
     // Availability failed without a recorded cause can't happen; fall back to latency so the ladder still helps.
-    return { topic: 'latency', p99Ms: checks.latency.p99Ms, requiredMs: checks.latency.requiredMs, worst: null };
+    return { topic: 'latency', p99Ms: checks.latency.p99Ms, requiredMs: checks.latency.requiredMs, worst: null, slowestArea: null };
   }
   switch (cause.reason) {
+    case 'region_down': {
+      const down = simulation.events.find((event) => event.kind === 'regionDown');
+      const dns = design.nodes.find((node): node is DnsSpec => node.kind === 'dns');
+      const removed = simulation.events.find(
+        (event) => event.kind === 'removedFromRotation' && event.balancerId === dns?.id && event.region === down?.region,
+      );
+      const lost = simulation.causes.filter((c) => c.reason === 'region_down').reduce((sum, c) => sum + c.requests, 0);
+      return {
+        topic: 'regionDown',
+        nodeId: cause.nodeId,
+        region: down?.region ?? null,
+        firstAtSec: cause.firstAtSec,
+        dns: dns
+          ? {
+              id: dns.id,
+              healthCheckIntervalSec: dns.healthCheckIntervalSec,
+              checksToRemove: DNS.failureThreshold,
+              removedAtSec: removed?.atSec ?? null,
+              retries: dns.retryOtherRegion,
+            }
+          : null,
+        lostShare: simulation.totalRequests > 0 ? lost / simulation.totalRequests : 0,
+      };
+    }
+    case 'throttled': {
+      let peakGetsRps = 0;
+      for (const frame of simulation.timeline) peakGetsRps = Math.max(peakGetsRps, frame.nodes[cause.nodeId]?.arrivalRps ?? 0);
+      return {
+        topic: 'throttled',
+        nodeId: cause.nodeId,
+        firstAtSec: cause.firstAtSec,
+        peakGetsRps,
+        limitRps: simulation.timeline.find((frame) => frame.nodes[cause.nodeId]?.rateLimitRps)?.nodes[cause.nodeId]?.rateLimitRps ?? 0,
+        behindCdn: design.nodes.some((node) => node.kind === 'cdn'),
+      };
+    }
     case 'instance_down':
     case 'no_healthy_backend':
       return {
@@ -526,6 +615,15 @@ export function failureStory(level: Level, design: Design, evaluation: GradedEva
       };
     }
   }
+}
+
+/** The area whose users had the worst p99, in a level with regions. */
+function slowestArea(simulation: Pick<SimulationResult, 'latency'>): { area: RegionId; p99Ms: number } | null {
+  let worst: { area: RegionId; p99Ms: number } | null = null;
+  for (const [area, p99Ms] of Object.entries(simulation.latency.p99MsByArea) as [RegionId, number | null][]) {
+    if (p99Ms !== null && (worst === null || p99Ms > worst.p99Ms)) worst = { area, p99Ms };
+  }
+  return worst;
 }
 
 /** A sharded database's busiest shard in the second things started failing, if it carried clearly more than its share. */
@@ -608,8 +706,12 @@ function storyGuideEntry(story: FailureStory): GuideEntryId | null {
     case 'queueFull':
     case 'deadline':
       return 'queue';
+    case 'regionDown':
+      return 'dns';
+    case 'throttled':
+      return 'cdn';
     case 'latency':
-      return 'p99';
+      return story.slowestArea ? 'distance' : 'p99';
     case 'budget':
       return null;
   }
@@ -631,6 +733,10 @@ export const LEVEL_TRAPS: Readonly<Record<string, { topic: HintTopic; guide: Gui
   '08-thundering-herd': { topic: 'overload', guide: 'cache' },
   '09-stale-prices': { topic: 'stale', guide: 'cache' },
   '10-flash-sale': { topic: 'rateLimit', guide: 'queue' },
+  '12-around-the-world': { topic: 'latency', guide: 'cdn' },
+  '13-closer-to-home': { topic: 'latency', guide: 'dns' },
+  '14-lights-out': { topic: 'regionDown', guide: 'dns' },
+  '15-everything-tube': { topic: 'throttled', guide: 'cdn' },
 };
 
 /** A level's main trap, with the numbers the mentor's hints quote. */
@@ -695,12 +801,22 @@ export interface DesignPart {
   count: number;
   /** The switches that change how it behaves, where it has them. */
   options: readonly DesignOption[];
+  /** Where it runs, in a level that offers more than one region. Null elsewhere, and for global parts. */
+  region: RegionId | null;
+  /** A CDN's edge expiry. Null for every other kind. */
+  ttlSec: number | null;
 }
 
 /** A design choice beyond size and count. */
-export type DesignOption = 'replicated' | 'coalescing' | 'invalidates' | 'readYourWrites';
+export type DesignOption = 'replicated' | 'coalescing' | 'invalidates' | 'readYourWrites' | 'regionRetries' | 'fastChecks';
 
 function designOptions(node: Design['nodes'][number]): DesignOption[] {
+  if (node.kind === 'dns') {
+    const options: DesignOption[] = [];
+    if (node.retryOtherRegion) options.push('regionRetries');
+    if (node.healthCheckIntervalSec === 10) options.push('fastChecks');
+    return options;
+  }
   if (node.kind === 'cache') {
     return [
       ...(node.replicated ? (['replicated'] as const) : []),
@@ -722,7 +838,8 @@ export interface DesignSketch {
   retries: boolean;
   /**
    * In a level with a crash: whether its app servers still keep up (at most 100% busy at the peak) after losing the
-   * busiest one, worked out on paper (`peakLoad`). Always false in a level without one.
+   * busiest one, worked out on paper (`peakLoad`). In a level with a region outage, the same after losing the busiest
+   * region. Always false in a level with neither.
    */
   spare: boolean;
   costUsdPerMonth: number;
@@ -730,15 +847,17 @@ export interface DesignSketch {
 
 export function designSketch(level: Level, design: Design): DesignSketch {
   const balancers = design.nodes.filter((node): node is LoadBalancerSpec => node.kind === 'loadBalancer');
-  const afterCrash = peakLoad(level, design).afterCrash;
+  const load = peakLoad(level, design);
+  const after = load.afterCrash ?? load.afterRegionOutage?.nodes ?? null;
   const appServers = design.nodes.filter((node) => node.kind === 'appServer');
   const spare =
-    afterCrash !== null &&
+    after !== null &&
     appServers.length > 0 &&
     appServers.every((node) => {
-      const load = afterCrash[node.id];
-      return load === undefined || load.utilization <= 1;
+      const reading = after[node.id];
+      return reading === undefined || reading.utilization <= 1;
     });
+  const placed = (level.workload.regions?.offered.length ?? 0) > 1;
   return {
     parts: design.nodes
       .filter((node) => node.id !== CLIENTS_ID && node.kind !== 'loadBalancer')
@@ -747,18 +866,20 @@ export function designSketch(level: Level, design: Design): DesignSketch {
         size: 'size' in node && typeof node.size === 'string' ? node.size : null,
         count: node.kind === 'cache' ? 1 : nodeCopies(node),
         options: designOptions(node),
+        region: placed ? regionOf(node, level) : null,
+        ttlSec: node.kind === 'cdn' ? node.ttlSec : null,
       })),
     balanced: balancers.length > 0,
     retries: balancers.some((node) => node.retryOnConnectFailure === true),
     spare,
-    costUsdPerMonth: designCostUsdPerMonth(design),
+    costUsdPerMonth: designCostUsdPerMonth(design, level),
   };
 }
 
 /** Two sketches make the same choices: the same parts, sizes and counts, the same flags. Cost follows from those. */
 function sameChoices(a: DesignSketch, b: DesignSketch): boolean {
   const key = (s: DesignSketch) =>
-    JSON.stringify([s.parts.map((p) => [p.kind, p.size, p.count, ...p.options]).sort(), s.balanced, s.retries, s.spare]);
+    JSON.stringify([s.parts.map((p) => [p.kind, p.size, p.count, p.region, p.ttlSec, ...p.options]).sort(), s.balanced, s.retries, s.spare]);
   return key(a) === key(b);
 }
 

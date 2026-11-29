@@ -144,6 +144,15 @@ export function sampleFrame(timeline: readonly TimelineFrame[], t: number): Live
       }),
     };
     if (discrete.inRotation !== undefined) node.inRotation = discrete.inRotation;
+    if (discrete.dark !== undefined) node.dark = discrete.dark;
+    if (discrete.inDnsRotation !== undefined) node.inDnsRotation = discrete.inDnsRotation;
+    if (discrete.edgeHitRates) {
+      const edgeHitRates: NonNullable<NodeFrame['edgeHitRates']> = {};
+      for (const [area, rate] of Object.entries(discrete.edgeHitRates) as [keyof typeof edgeHitRates, number][]) {
+        edgeHitRates[area] = lerp(na.edgeHitRates?.[area] ?? rate, nb.edgeHitRates?.[area] ?? rate, f);
+      }
+      node.edgeHitRates = edgeHitRates;
+    }
     for (const key of OPTIONAL_RATES) {
       const value = discrete[key];
       if (value !== undefined) node[key] = lerp(na[key] ?? value, nb[key] ?? value, f);

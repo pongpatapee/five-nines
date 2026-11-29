@@ -8,7 +8,7 @@
  *
  * The math (clock, interpolation, edge flows, spawn rates, budget) lives in pure modules with unit tests.
  */
-import { AVAILABILITY_TIERS, type Level } from '@five-nines/sim';
+import { AVAILABILITY_TIERS, nodeCostsUsdPerMonth, type Level } from '@five-nines/sim';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { DesignCanvas, type CanvasHandle, type Draft, type NodeMark } from '../canvas/index.ts';
 import type { GradedEvaluation } from '../engine/index.ts';
@@ -63,6 +63,7 @@ export function Playback({ level, draft, evaluation, onFinished, onExit }: Playb
 
   const frozen = clock.freeze.kind === 'frozen';
   const exhaustedAtSec = evaluation.errorBudgetExhaustedAtSec;
+  const costs = useMemo(() => nodeCostsUsdPerMonth(draft.design, level), [draft.design, level]);
   const failover = useMemo(
     () => (exhaustedAtSec === null ? null : failoverSituation(draft.design, simulation, exhaustedAtSec + 1)),
     [draft.design, simulation, exhaustedAtSec],
@@ -99,7 +100,7 @@ export function Playback({ level, draft, evaluation, onFinished, onExit }: Playb
 
   const noteSecond = Math.floor(clock.timeSec);
   const notes = useMemo(() => {
-    const strikes = recentStrikes(simulation.events, noteSecond, draft.design);
+    const strikes = recentStrikes(simulation.events, noteSecond, draft.design, level);
     return Object.fromEntries(strikes.map((strike) => [strike.nodeId, cast.troublemakerNote(strike)]));
   }, [simulation.events, noteSecond, draft.design]);
 
@@ -196,6 +197,7 @@ export function Playback({ level, draft, evaluation, onFinished, onExit }: Playb
           live={snapshot.frame}
           marks={marks}
           notes={notes}
+          costs={costs}
           overlay={overlay}
           onReady={onReady}
         />

@@ -1,4 +1,4 @@
-import { designCostUsdPerMonth, LEVELS, validateDesign, type Design, type Evaluation, type Level } from '@five-nines/sim';
+import { designCostUsdPerMonth, LEVELS, nodeCostsUsdPerMonth, validateDesign, type Design, type Evaluation, type Level } from '@five-nines/sim';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { playCue } from '../audio/sfx.ts';
 import { SoundToggle } from '../audio/SoundToggle.tsx';
@@ -174,7 +174,7 @@ function LevelPage({ level }: LevelScreenProps) {
         level={level}
         levelNumber={levelIndex + 1}
         mode={mode}
-        cost={briefingCollapsed ? designCostUsdPerMonth(shownDraft.design) : null}
+        cost={briefingCollapsed ? designCostUsdPerMonth(shownDraft.design, level) : null}
         onShowSolution={mode.kind === 'build' || mode.kind === 'result' ? showSolution : null}
         solutionLabel={solutionCosts ? cast.giveUp.show : cast.giveUp.showFree}
         onSwitchBack={mode.kind === 'build' && stashed ? handleSwitchBack : null}
@@ -235,7 +235,7 @@ function LevelPage({ level }: LevelScreenProps) {
 
           {mode.kind === 'evaluating' && (
             <>
-              <DesignCanvas mode="readOnly" draft={mode.draft} />
+              <DesignCanvas mode="readOnly" draft={mode.draft} costs={nodeCostsUsdPerMonth(mode.draft.design, level)} />
               <div className="stage-status" role="status">
                 <span className="stage-status__spinner" aria-hidden />
                 Simulating {formatDuration(level.durationSec)} of traffic…
@@ -256,7 +256,7 @@ function LevelPage({ level }: LevelScreenProps) {
 
           {mode.kind === 'result' && (
             <>
-              <DesignCanvas mode="readOnly" draft={mode.draft} marks={resultMarks} />
+              <DesignCanvas mode="readOnly" draft={mode.draft} costs={nodeCostsUsdPerMonth(mode.draft.design, level)} marks={resultMarks} />
               <ResultsView
                 level={level}
                 design={mode.draft.design}

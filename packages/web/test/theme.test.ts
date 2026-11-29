@@ -97,6 +97,10 @@ describe('situations', () => {
       'cacheRestart',
       'staleness',
       'spike',
+      'surge',
+      'surge',
+      'regionOutage',
+      'regionOutage',
     ]);
   });
 

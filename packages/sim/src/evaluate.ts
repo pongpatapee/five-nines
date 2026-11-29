@@ -33,7 +33,7 @@ export function evaluateDesign(level: Level, design: Design): Evaluation {
   if (issues.some((issue) => issue.severity === 'error')) return { status: 'invalid', issues };
 
   const simulation = simulate(level, design);
-  const cost = designCostUsdPerMonth(design);
+  const cost = designCostUsdPerMonth(design, level);
   const p99Ms = simulation.latency.p99Ms;
   const checks: Checks = {
     availability: {

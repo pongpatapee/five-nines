@@ -46,7 +46,7 @@ describe('progress store', () => {
     const { recordRun } = store.getState();
     expect(recordRun('01-hello-traffic', 'pass', [])).toMatchObject({
       levelNines: { before: 0, after: 3 },
-      totalNines: { before: 0, after: 3, total: 55 },
+      totalNines: { before: 0, after: 3, total: 75 },
       newBadges: [],
     });
     recordRun('02-scale-out', 'pass', ['rightSized']);

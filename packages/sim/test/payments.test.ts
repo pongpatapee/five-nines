@@ -61,7 +61,7 @@ describe('workers', () => {
   });
 
   it('cost per worker on top of the queue', () => {
-    expect(designCostUsdPerMonth(queued(10))).toBe(480 + 120 + 10 * QUEUE.workerUsdPerMonth);
+    expect(designCostUsdPerMonth(queued(10), saleLevel())).toBe(480 + 120 + 10 * QUEUE.workerUsdPerMonth);
   });
 });
 
