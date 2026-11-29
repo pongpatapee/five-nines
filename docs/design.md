@@ -406,6 +406,21 @@ Lines are always worded from what actually happened: the game derives the situat
 - **UI**: React for the panels, React Flow (xyflow) for the graph editor, and a Canvas2D overlay synced to the viewport for the request dots. SVG/DOM can't animate thousands of particles. Zustand for state, uPlot for the timeline.
 - **Why not Godot or Unity:** the game is mostly UI and text. Web tooling is better at that and gives shareable links.
 
+### Analytics (built)
+
+Product analytics and session replay with PostHog, to learn the tool and have the plumbing in place before the first outside playtest. The rules for changing it are in `AGENTS.md`.
+
+- **One module.** `packages/web/src/analytics.ts` is the only code that knows PostHog, and loads `posthog-js` only when a key is set: without one (tests, CI, keyless builds) nothing loads and nothing is sent. Its `EventProps` map is the tracking plan, so a renamed or removed event is a compile error wherever it is still fired.
+- **Events**, all fired by the progress store's actions (`state/store.ts`), never by components:
+  - `level_started` (`best_grade`): a level visit reached the editor, after the all-hands and the briefing cutscene when they play. Once per visit, a visit being one opening of the level's page (`startLevel`, from the level screen); a visit that leaves during the cutscene never starts.
+  - `estimate_submitted` (`guess`, null for a skip; `close`): every napkin-math answer or skip.
+  - `run_graded` (`grade` as simulated, `failed_checks`, `badges_earned` for the first time, `capped` by a peek): once per run, not per replay.
+  - `level_completed` (`grade`, `first_completion`): with a run graded pass or better.
+  - `solution_peeked`: a confirmed peek that caps the level. `briefing_seen`: a briefing's first showing.
+- **On every event:** `build_sha` (the commit built: `GITHUB_SHA` in CI, else `git rev-parse HEAD`, injected by Vite's `define`) and, with the `level_id`, a `level_version`: a hash of the level's definition, so data from before and after a level changed can be told apart without a hand-kept number.
+- **Privacy.** No cookies or storage (`persistence: 'memory'`: each page load is a new anonymous visitor), no accounts, no autocapture or pageviews. Session replay masks every input (PostHog's default).
+- **Keys.** Two PostHog projects, `five-nines-dev` and `five-nines-prod`. Locally, copy `packages/web/.env.example` to `packages/web/.env.local` (gitignored) and set `VITE_POSTHOG_KEY` to the dev project's key and `VITE_POSTHOG_HOST` to its host (`https://us.i.posthog.com` or `https://eu.i.posthog.com`); `pnpm dev` then sends events. The deploy build reads the prod key and host from the repository variables `POSTHOG_KEY` and `POSTHOG_HOST`, and builds without analytics while they are unset.
+
 ### MVP scope
 
 - **In:** the 8 components above, levels 1–10 and the Everything Links capstone (including the Bank Balance and Stale Prices consistency levels), the estimate step, run and playback, the failure postmortem, the debrief, and star grading.

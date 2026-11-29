@@ -1,8 +1,8 @@
-import { CLIENTS_ID } from '@five-nines/sim';
+import { CLIENTS_ID, type Grade } from '@five-nines/sim';
 import { describe, expect, it, vi } from 'vitest';
 import { addNode, createNodeSpec } from '../src/canvas/draft.ts';
 import { SAVE_VERSION, STORAGE_KEY, type StorageLike } from '../src/state/persistence.ts';
-import { createProgressStore, selectDraft, STARTING_DRAFT } from '../src/state/store.ts';
+import { createProgressStore, selectDraft, STARTING_DRAFT, type GradedRun } from '../src/state/store.ts';
 
 function memoryStorage(): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -10,6 +10,7 @@ function memoryStorage(): StorageLike & { data: Map<string, string> } {
 }
 
 const LEVEL = '01-hello-traffic';
+const run = (grade: Grade): GradedRun => ({ grade, failedChecks: [] });
 const edited = addNode(STARTING_DRAFT, createNodeSpec('appServer', 'app-1'), { x: 300, y: 0 });
 
 describe('progress store', () => {
@@ -32,41 +33,41 @@ describe('progress store', () => {
   it('keeps only the best grade', () => {
     const store = createProgressStore({ storage: null });
     const { recordRun } = store.getState();
-    recordRun(LEVEL, 'fail', []);
+    recordRun(LEVEL, run('fail'), []);
     expect(store.getState().bestGrades[LEVEL]).toBe('fail');
-    recordRun(LEVEL, 'star', []);
-    recordRun(LEVEL, 'pass', []);
+    recordRun(LEVEL, run('star'), []);
+    recordRun(LEVEL, run('pass'), []);
     expect(store.getState().bestGrades[LEVEL]).toBe('star');
-    recordRun(LEVEL, 'mastered', []);
+    recordRun(LEVEL, run('mastered'), []);
     expect(store.getState().bestGrades[LEVEL]).toBe('mastered');
   });
 
   it('pays out a run: nines, new badges once, and chapters opened', () => {
     const store = createProgressStore({ storage: null });
     const { recordRun } = store.getState();
-    expect(recordRun('01-hello-traffic', 'pass', [])).toMatchObject({
+    expect(recordRun('01-hello-traffic', run('pass'), [])).toMatchObject({
       levelNines: { before: 0, after: 3 },
       totalNines: { before: 0, after: 3, total: 75 },
       newBadges: [],
     });
-    recordRun('02-scale-out', 'pass', ['rightSized']);
+    recordRun('02-scale-out', run('pass'), ['rightSized']);
     expect(store.getState().badges).toEqual({ rightSized: { levelId: '02-scale-out' } });
     // A replay that earns the same badge again announces nothing new, and a worse grade pays nothing.
-    expect(recordRun('02-scale-out', 'fail', ['rightSized'])).toMatchObject({
+    expect(recordRun('02-scale-out', run('fail'), ['rightSized'])).toMatchObject({
       levelNines: { before: 3, after: 3 },
       totalNines: { before: 6, after: 6 },
       newBadges: [],
     });
-    expect(recordRun('03-pull-the-plug', 'mastered', ['nPlusOne'])).toMatchObject({
+    expect(recordRun('03-pull-the-plug', run('mastered'), ['nPlusOne'])).toMatchObject({
       newBadges: ['nPlusOne'],
       openedChapterIds: [],
     });
     // 6 + 5 + 3 = 14 nines: chapter 2 (13) opens.
-    expect(recordRun('11-everything-links', 'pass', [])).toMatchObject({ openedChapterIds: ['growing-pains'] });
+    expect(recordRun('11-everything-links', run('pass'), [])).toMatchObject({ openedChapterIds: ['growing-pains'] });
     // Mastering every page of chapter 1 earns the Five Nines Club.
-    recordRun('01-hello-traffic', 'mastered', []);
-    recordRun('11-everything-links', 'mastered', []);
-    expect(recordRun('02-scale-out', 'mastered', [])).toMatchObject({
+    recordRun('01-hello-traffic', run('mastered'), []);
+    recordRun('11-everything-links', run('mastered'), []);
+    expect(recordRun('02-scale-out', run('mastered'), [])).toMatchObject({
       levelNines: { before: 3, after: 5 },
       newBadges: ['fiveNinesClub'],
       openedChapterIds: [],
@@ -104,7 +105,7 @@ describe('progress store', () => {
     const storage = memoryStorage();
     const store = createProgressStore({ storage, writeDelayMs: 0 });
     store.getState().updateDraft(LEVEL, edited);
-    store.getState().recordRun(LEVEL, 'pass', ['rightSized']);
+    store.getState().recordRun(LEVEL, run('pass'), ['rightSized']);
     expect(storage.data.has(STORAGE_KEY)).toBe(true);
 
     const reloaded = createProgressStore({ storage });

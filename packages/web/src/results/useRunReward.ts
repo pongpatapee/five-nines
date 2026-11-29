@@ -21,7 +21,7 @@ export function useRunReward(level: Level, evaluation: GradedEvaluation): RunRew
   useEffect(() => {
     let paid = rewards.get(evaluation);
     if (!paid) {
-      paid = progressStore.getState().recordRun(level.id, evaluation.grade, runBadges(level, evaluation));
+      paid = progressStore.getState().recordRun(level.id, evaluation, runBadges(level, evaluation));
       rewards.set(evaluation, paid);
     }
     setReward(paid);

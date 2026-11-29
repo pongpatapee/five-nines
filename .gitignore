@@ -3,3 +3,6 @@ dist/
 coverage/
 .DS_Store
 .claude/worktrees/
+
+# Local env files, e.g. packages/web/.env.local (the dev PostHog key)
+.env*.local

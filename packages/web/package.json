@@ -14,6 +14,7 @@
   "dependencies": {
     "@five-nines/sim": "workspace:*",
     "@xyflow/react": "^12.12.1",
+    "posthog-js": "^1.455.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

@@ -6,10 +6,12 @@
  * `progressStore.getState()` for actions. Writes to storage are debounced, and flushed when the page is hidden or
  * unloaded.
  */
-import { CHAPTERS, type Chapter, type ComponentKind, type Grade } from '@five-nines/sim';
+import { CHAPTERS, type Chapter, type CheckName, type ComponentKind, type Grade } from '@five-nines/sim';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { track } from '../analytics.ts';
 import { emptyDraft } from '../canvas/draft.ts';
+import { isPassingGrade } from '../format.ts';
 import type { Draft } from '../canvas/types.ts';
 import {
   awardBadges,
@@ -50,11 +52,18 @@ export interface ProgressState {
   /** Throws away a level's draft, back to the starting draft (just the clients). */
   resetDraft(levelId: string): void;
   /**
+   * Records that a visit to the level has started: the player has reached its editor (after the all-hands and the
+   * briefing cutscene, when they play). `visit` identifies the visit, one object per mount of the level screen; only
+   * the first call per visit counts, so re-renders and repeated effects don't start it again. Analytics only: changes
+   * no state.
+   */
+  startLevel(levelId: string, visit: object): void;
+  /**
    * Records a graded run: keeps the grade if it beats the level's best, awards `earned` (the run's badges, from
    * `runBadges`) and any progress badges the new best grade earns. On a peeked level the grade is capped at a pass and
    * the run's badges are dropped. Returns what the run paid out.
    */
-  recordRun(levelId: string, grade: Grade, earned: readonly BadgeId[]): RunReward;
+  recordRun(levelId: string, run: GradedRun, earned: readonly BadgeId[]): RunReward;
   /**
    * Records a napkin-math answer (`guess` null for a skip). A skip never forgets an earlier guess, and a bonus once
    * earned stays earned. Returns the badges this answer earned for the first time.
@@ -75,6 +84,13 @@ export interface ProgressState {
   markComponentsMet(kinds: readonly ComponentKind[]): void;
   /** Records that the player has seen a level's briefing cutscene, so it doesn't play by itself again. */
   markBriefingSeen(levelId: string): void;
+}
+
+/** What `recordRun` needs of a graded evaluation. */
+export interface GradedRun {
+  grade: Grade;
+  /** The checks the run failed (`Evaluation.failedChecks`). */
+  failedChecks: readonly CheckName[];
 }
 
 /** Every level starts with just the clients node. Shared and frozen so selectors return a stable reference. */
@@ -126,6 +142,7 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
   const { save: initial, writable } = openSave(storage);
   // Saves from before badges (or from before a badge existed) get what their progress already earned.
   const initialBadges = withProgressBadges(chapters, initial, null);
+  const startedVisits = new WeakSet<object>();
 
   const store = createStore<ProgressState>()((set, get) => ({
     drafts: initial.drafts,
@@ -145,7 +162,12 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
         const { [levelId]: _removed, ...drafts } = state.drafts;
         return { drafts };
       }),
-    recordRun: (levelId, grade, earned) => {
+    startLevel: (levelId, visit) => {
+      if (startedVisits.has(visit)) return;
+      startedVisits.add(visit);
+      track('level_started', { level_id: levelId, best_grade: get().bestGrades[levelId] ?? null });
+    },
+    recordRun: (levelId, { grade, failedChecks }, earned) => {
       const before = get();
       const peeked = before.peeked[levelId] === true;
       const credited = creditedGrade(grade, peeked);
@@ -154,12 +176,25 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
       const withRun = awardBadges(before.badges, creditedRunBadges(earned, peeked), levelId);
       const badges = withProgressBadges(chapters, { ...before, bestGrades, badges: withRun }, levelId);
       if (bestGrades !== before.bestGrades || badges !== before.badges) set({ bestGrades, badges });
-      return {
+      const reward: RunReward = {
         ...runReward(chapters, levelId, { best: before.bestGrades, badges: before.badges }, { best: bestGrades, badges }),
         capped: credited !== grade || (peeked && earned.length > 0),
       };
+      track('run_graded', {
+        level_id: levelId,
+        grade,
+        failed_checks: failedChecks,
+        badges_earned: reward.newBadges,
+        capped: reward.capped,
+      });
+      // A pass or better completes the level.
+      if (isPassingGrade(grade)) {
+        track('level_completed', { level_id: levelId, grade, first_completion: !isPassingGrade(before.bestGrades[levelId]) });
+      }
+      return reward;
     },
     recordEstimate: (levelId, guess, close) => {
+      track('estimate_submitted', { level_id: levelId, guess, close });
       const state = get();
       const previous = state.estimates[levelId];
       const next: EstimateRecord = {
@@ -172,10 +207,12 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
       set(badges === state.badges ? { estimates } : { estimates, badges });
       return (Object.keys(badges) as BadgeId[]).filter((id) => state.badges[id] === undefined);
     },
-    recordPeek: (levelId) =>
-      set((state) =>
-        peekCosts(state.bestGrades[levelId], state.peeked[levelId] === true) ? { peeked: { ...state.peeked, [levelId]: true } } : state,
-      ),
+    recordPeek: (levelId) => {
+      const state = get();
+      if (!peekCosts(state.bestGrades[levelId], state.peeked[levelId] === true)) return;
+      set({ peeked: { ...state.peeked, [levelId]: true } });
+      track('solution_peeked', { level_id: levelId });
+    },
     loadSolution: (levelId, solution) =>
       set((state) => ({
         drafts: { ...state.drafts, [levelId]: solution },
@@ -199,8 +236,12 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
         if (fresh.length === 0) return state;
         return { metComponents: { ...state.metComponents, ...Object.fromEntries(fresh.map((kind) => [kind, true as const])) } };
       }),
-    markBriefingSeen: (levelId) =>
-      set((state) => (state.seenBriefings[levelId] ? state : { seenBriefings: { ...state.seenBriefings, [levelId]: true } })),
+    markBriefingSeen: (levelId) => {
+      const state = get();
+      if (state.seenBriefings[levelId]) return;
+      set({ seenBriefings: { ...state.seenBriefings, [levelId]: true } });
+      track('briefing_seen', { level_id: levelId });
+    },
   }));
 
   let timer: ReturnType<typeof setTimeout> | null = null;

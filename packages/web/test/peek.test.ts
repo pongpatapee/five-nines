@@ -1,5 +1,5 @@
 /** Giving up: the rules for seeing a solution before passing (progression/peek.ts), and the store that keeps them. */
-import { CHAPTERS, LEVELS } from '@five-nines/sim';
+import { CHAPTERS, LEVELS, type Grade } from '@five-nines/sim';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import { addNode, createNodeSpec } from '../src/canvas/draft.ts';
 import { creditedGrade, creditedRunBadges, peekCosts, PEEK_GRADE_CAP } from '../src/progression/index.ts';
 import { levelAccess } from '../src/progression/unlocks.ts';
 import { STORAGE_KEY, type StorageLike } from '../src/state/persistence.ts';
-import { createProgressStore, selectDraft, STARTING_DRAFT } from '../src/state/store.ts';
+import { createProgressStore, selectDraft, STARTING_DRAFT, type GradedRun } from '../src/state/store.ts';
 import { cast, theme } from '../src/theme/index.ts';
 
 function memoryStorage(): StorageLike & { data: Map<string, string> } {
@@ -17,6 +17,7 @@ function memoryStorage(): StorageLike & { data: Map<string, string> } {
 
 const L1 = '01-hello-traffic';
 const L2 = '02-scale-out';
+const run = (grade: Grade): GradedRun => ({ grade, failedChecks: [] });
 const mine = addNode(STARTING_DRAFT, createNodeSpec('appServer', 'app'), { x: 300, y: 0 });
 const solution = addNode(STARTING_DRAFT, createNodeSpec('loadBalancer', 'lb'), { x: 300, y: 0 });
 const other = addNode(STARTING_DRAFT, createNodeSpec('cache', 'cache'), { x: 300, y: 0 });
@@ -48,10 +49,10 @@ describe('the peek rules', () => {
 describe('a peeked level in the progress store', () => {
   it('records a peek only before the level is passed', () => {
     const store = createProgressStore({ storage: null });
-    store.getState().recordRun(L2, 'star', []);
+    store.getState().recordRun(L2, run('star'), []);
     store.getState().recordPeek(L2);
     expect(store.getState().peeked[L2]).toBeUndefined();
-    store.getState().recordRun(L1, 'fail', []);
+    store.getState().recordRun(L1, run('fail'), []);
     store.getState().recordPeek(L1);
     expect(store.getState().peeked[L1]).toBe(true);
   });
@@ -59,7 +60,7 @@ describe('a peeked level in the progress store', () => {
   it('pays at most a pass and no badges, but still opens the next level', () => {
     const store = createProgressStore({ storage: null });
     store.getState().recordPeek(L1);
-    const reward = store.getState().recordRun(L1, 'mastered', ['rightSized']);
+    const reward = store.getState().recordRun(L1, run('mastered'), ['rightSized']);
     expect(store.getState().bestGrades[L1]).toBe('pass');
     expect(store.getState().badges.rightSized).toBeUndefined();
     expect(reward).toMatchObject({ levelNines: { before: 0, after: 3 }, newBadges: [], capped: true });
@@ -69,8 +70,8 @@ describe('a peeked level in the progress store', () => {
   it('says nothing is capped when the run earned no more than a pass anyway', () => {
     const store = createProgressStore({ storage: null });
     store.getState().recordPeek(L1);
-    expect(store.getState().recordRun(L1, 'pass', []).capped).toBe(false);
-    expect(store.getState().recordRun(L1, 'fail', []).capped).toBe(false);
+    expect(store.getState().recordRun(L1, run('pass'), []).capped).toBe(false);
+    expect(store.getState().recordRun(L1, run('fail'), []).capped).toBe(false);
   });
 
   it('never lowers a grade recorded before the peek', () => {
@@ -80,7 +81,7 @@ describe('a peeked level in the progress store', () => {
       JSON.stringify({ version: 3, bestGrades: { [L1]: 'mastered' }, peeked: { [L1]: true } }),
     );
     const store = createProgressStore({ storage, writeDelayMs: 0 });
-    store.getState().recordRun(L1, 'star', []);
+    store.getState().recordRun(L1, run('star'), []);
     expect(store.getState().bestGrades[L1]).toBe('mastered');
   });
 
@@ -89,7 +90,7 @@ describe('a peeked level in the progress store', () => {
     createProgressStore({ storage, writeDelayMs: 0 }).getState().recordPeek(L1);
     const again = createProgressStore({ storage, writeDelayMs: 0 });
     expect(again.getState().peeked).toEqual({ [L1]: true });
-    expect(again.getState().recordRun(L1, 'mastered', []).capped).toBe(true);
+    expect(again.getState().recordRun(L1, run('mastered'), []).capped).toBe(true);
   });
 });
 
