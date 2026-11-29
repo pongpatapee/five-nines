@@ -1,6 +1,6 @@
 /**
- * The progress store: per-level drafts, best grades, estimates and badges, and the all-hands seen, persisted to
- * localStorage.
+ * The progress store: per-level drafts, best grades, estimates and badges, the all-hands and briefings seen and the
+ * components met, persisted to localStorage.
  *
  * Use the hooks (`useDraft`, `useBestGrade`, `useBestGrades`, `useBadges`) in components and
  * `progressStore.getState()` for actions. Writes to storage are debounced, and flushed when the page is hidden or
@@ -42,6 +42,8 @@ export interface ProgressState {
   seenAllHands: Readonly<Record<string, true>>;
   /** Component kinds whose introduction the player has met (guide/intro.ts). */
   metComponents: Readonly<Partial<Record<ComponentKind, true>>>;
+  /** Levels whose briefing cutscene the player has seen (screens/briefing.ts). */
+  seenBriefings: Readonly<Record<string, true>>;
 
   /** Replaces a level's draft (design and layout). Autosaved. */
   updateDraft(levelId: string, draft: Draft): void;
@@ -69,8 +71,10 @@ export interface ProgressState {
   restoreStashedDraft(levelId: string): void;
   /** Records that the player has seen a chapter's all-hands, so it doesn't open by itself again. */
   markAllHandsSeen(chapterId: string): void;
-  /** Records that the player has met these kinds' introductions, so they don't pop up again. */
+  /** Records that the player has met these kinds' introductions, so the next briefing doesn't introduce them again. */
   markComponentsMet(kinds: readonly ComponentKind[]): void;
+  /** Records that the player has seen a level's briefing cutscene, so it doesn't play by itself again. */
+  markBriefingSeen(levelId: string): void;
 }
 
 /** Every level starts with just the clients node. Shared and frozen so selectors return a stable reference. */
@@ -96,7 +100,7 @@ export type ProgressStore = StoreApi<ProgressState> & {
 type Facts = Pick<ProgressState, 'bestGrades' | 'estimates' | 'badges'>;
 type Saved = Pick<
   ProgressState,
-  'drafts' | 'bestGrades' | 'estimates' | 'badges' | 'peeked' | 'stashedDrafts' | 'seenAllHands' | 'metComponents'
+  'drafts' | 'bestGrades' | 'estimates' | 'badges' | 'peeked' | 'stashedDrafts' | 'seenAllHands' | 'metComponents' | 'seenBriefings'
 >;
 const SAVED_KEYS = [
   'drafts',
@@ -107,6 +111,7 @@ const SAVED_KEYS = [
   'stashedDrafts',
   'seenAllHands',
   'metComponents',
+  'seenBriefings',
 ] as const satisfies readonly (keyof Saved)[];
 
 /** The progress badges `facts` earn that it doesn't hold yet, credited to `levelId`. */
@@ -131,6 +136,7 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
     stashedDrafts: initial.stashedDrafts,
     seenAllHands: initial.seenAllHands,
     metComponents: initial.metComponents,
+    seenBriefings: initial.seenBriefings,
     updateDraft: (levelId, draft) =>
       set((state) => (state.drafts[levelId] === draft ? state : { drafts: { ...state.drafts, [levelId]: draft } })),
     resetDraft: (levelId) =>
@@ -193,14 +199,16 @@ export function createProgressStore({ storage, writeDelayMs = 300, chapters = CH
         if (fresh.length === 0) return state;
         return { metComponents: { ...state.metComponents, ...Object.fromEntries(fresh.map((kind) => [kind, true as const])) } };
       }),
+    markBriefingSeen: (levelId) =>
+      set((state) => (state.seenBriefings[levelId] ? state : { seenBriefings: { ...state.seenBriefings, [levelId]: true } })),
   }));
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   const write = () => {
     timer = null;
     if (!writable) return;
-    const { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands, metComponents } = store.getState();
-    writeSave(storage, { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands, metComponents });
+    const { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands, metComponents, seenBriefings } = store.getState();
+    writeSave(storage, { drafts, bestGrades, estimates, badges, peeked, stashedDrafts, seenAllHands, metComponents, seenBriefings });
   };
   const flush = () => {
     if (timer === null) return;
@@ -262,6 +270,11 @@ export function usePeeked(levelId: string): boolean {
 
 export function usePeekedLevels(): Readonly<Record<string, true>> {
   return useProgress((state) => state.peeked);
+}
+
+/** The levels whose briefing cutscene the player has seen. */
+export function useSeenBriefings(): Readonly<Record<string, true>> {
+  return useProgress((state) => state.seenBriefings);
 }
 
 /** Whether the player has seen a chapter's all-hands. */

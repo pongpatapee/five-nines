@@ -54,7 +54,7 @@ export interface ComponentMeta<K extends ComponentKind> {
    */
   follows: readonly ComponentKind[];
   /**
-   * The briefing's reference card: what its figures are per (shown after the theme's name for the kind), or null, and
+   * The reference card of sizes (the component bar's side panel): what its figures are per (shown after the theme's name for the kind), or null, and
    * rows of [option, capacity, monthly price].
    */
   reference: { per: string | null; rows: readonly (readonly [string, string, string])[] };

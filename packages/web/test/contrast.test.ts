@@ -109,6 +109,7 @@ const TEXT: Audit[] = [
     inheritsSize: 'var(--text-md)',
   })),
   { selector: '.index-card__peeked', on: ['var(--paper-card)'] },
+  { selector: '.index-card__briefing', on: ['var(--paper-card)'] },
   { selector: '.index-card__badges', on: ['var(--paper-card)'] },
   { selector: '.index-card__badges-label', on: ['var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
   { selector: '.sound-toggle__state', on: ['var(--paper)', 'var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
@@ -182,8 +183,21 @@ const TEXT: Audit[] = [
   // The briefing card and its numbers, drawn.
   { selector: '.brief-card__goal', on: ['var(--paper)'] },
   { selector: '.brief-card__goal-label', on: ['var(--highlighter)'], inheritsSize: 'var(--text-lg)' },
-  { selector: '.brief-card__margin', on: ['var(--paper)'] },
-  { selector: '.brief-card__more-toggle', on: ['var(--paper)'] },
+  { selector: '.numbers-card__fact dt', on: ['var(--paper-card)'], inheritsSize: 'var(--text-xs)' },
+  { selector: '.numbers-card__fact dd', on: ['var(--paper-card)'], inheritsSize: 'var(--text-xs)' },
+  { selector: '.numbers-card__run', on: ['var(--paper-card)'] },
+  // The briefing cutscene: the level's title, each beat's heading and words, the checklist and the controls.
+  { selector: '.cutscene__title', on: ['var(--paper)'] },
+  { selector: '.cutscene__heading', on: ['var(--paper)'] },
+  { selector: '.cutscene__text', on: ['var(--paper)'] },
+  { selector: '.cutscene__kicker', on: ['var(--paper)'] },
+  { selector: '.cutscene__goal', on: ['var(--paper)'] },
+  { selector: '.cutscene__req', on: ['var(--paper-card)'] },
+  { selector: '.cutscene__req-value', on: ['var(--paper-card)'], inheritsSize: 'var(--text-lg)' },
+  { selector: '.cutscene__step', on: ['var(--paper)'] },
+  { selector: '.cutscene__keys', on: ['var(--paper)'] },
+  { selector: '.cutscene__line .cast-line__bubble', on: ['var(--paper-card)'], colors: ['var(--text)'] },
+  { selector: '.cutscene__line--trouble .cast-line__text', on: ['var(--paper-card)'], inheritsSize: 'var(--text-xl)' },
   { selector: '.numbers-card__rate-value', on: ['var(--paper-card)'] },
   { selector: '.numbers-card__unit', on: ['var(--paper-card)'] },
   { selector: '.numbers-card__chip', on: ['var(--paper-shade)'] },
@@ -213,9 +227,7 @@ const TEXT: Audit[] = [
   { selector: '.cover__go', on: ['var(--cta)'] },
   { selector: '.cover__contents', on: ['var(--cover)'] },
   // Meeting a component: the index card, its diagram's labels (the new kind's on highlighter), Erasmus's line on its
-  // highlighter wash (checked against the full highlighter), the popup's kicker and step, and the palette's "?".
-  { selector: '.intro-dialog__kicker', on: ['var(--paper)'] },
-  { selector: '.intro-dialog__step', on: ['var(--paper)'] },
+  // highlighter wash (checked against the full highlighter), and the palette's "?".
   { selector: '.intro-card__product', on: ['var(--paper-card)'] },
   { selector: '.intro-card__concept', on: ['var(--paper-card)'] },
   { selector: '.intro-card__label', on: ['var(--paper-card)'] },

@@ -1,0 +1,295 @@
+/*
+ * A level's briefing cutscene (docs/design.md, "The briefing cutscene"): a page of the notebook over the level, one
+ * beat at a time. The level's title at the top with the way to skip; the beat in the middle, where a click moves on;
+ * Back, the progress dots and Next pinned to the foot, so nothing moves as the beats change.
+ */
+
+.cutscene-layer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-modal);
+}
+
+.cutscene {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.cutscene__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6) 0;
+}
+
+.cutscene__level {
+  display: grid;
+  gap: 2px;
+}
+
+.cutscene__title {
+  font-size: var(--text-hand-lg);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+}
+
+/* The stage: the beat, centred in whatever room the head and the controls leave; it scrolls only when that's short. */
+.cutscene__stage {
+  display: grid;
+  /* Safe: a beat taller than the stage starts at its top and scrolls, rather than overflowing out of reach. */
+  place-items: safe center;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-6);
+  cursor: pointer;
+}
+
+.cutscene__beat {
+  display: grid;
+  gap: var(--space-4);
+  width: min(720px, 100%);
+  animation: cutscene-beat-in 280ms var(--ease) both;
+}
+
+/* A tool beat: the kicker in the margin beside the card, so the card has the stage's full height. */
+.cutscene__beat[data-kind='tool'] {
+  grid-template-columns: auto minmax(0, 640px);
+  align-items: start;
+  justify-content: center;
+  width: min(800px, 100%);
+}
+
+.cutscene__beat[data-kind='tool'] .cutscene__kicker {
+  padding-top: var(--space-6);
+  transform: rotate(-6deg);
+}
+
+.cutscene__heading {
+  font-size: var(--text-hand-xl);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+}
+
+/* Focused by the game as each beat shows (not by the player), so screen readers start there: no ring. */
+.cutscene__heading:focus,
+.cutscene__heading:focus-visible,
+.cutscene .intro-card__name:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.cutscene__text {
+  font-family: var(--font-note);
+  font-size: var(--text-xl);
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.cutscene__line .cast-line__bubble {
+  font-size: var(--text-xl);
+  line-height: 1.45;
+}
+
+.cutscene__line--trouble .cast-line__text {
+  color: var(--red-pen-text);
+}
+
+.cutscene__numbers {
+  justify-self: start;
+  max-width: 100%;
+}
+
+.cutscene__numbers .numbers-card__rate-value {
+  font-size: var(--text-2xl);
+}
+
+.cutscene__numbers .numbers-card__unit,
+.cutscene__numbers .numbers-card__spike,
+.cutscene__numbers .numbers-card__chip {
+  font-size: var(--text-md);
+}
+
+.cutscene__numbers .numbers-card__event {
+  font-size: var(--text-lg);
+}
+
+.cutscene__sticky {
+  justify-self: end;
+  max-width: 300px;
+}
+
+.cutscene__sticky .memo__sticky-text {
+  font-size: var(--text-lg);
+}
+
+.cutscene__sticky .memo__sticky-from {
+  font-size: var(--text-sm);
+}
+
+/* Above a tool beat's index card: what kind of beat this is. The card's own heading names the kind. */
+.cutscene__kicker {
+  font-family: var(--font-hand);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+}
+
+.cutscene__goal {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+/* What passing means: a hand-drawn checklist, each requirement worded from the level's numbers. */
+.cutscene__reqs {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1.6px solid var(--ink);
+  border-radius: var(--radius-hand);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-ink-sm);
+  list-style: none;
+}
+
+.cutscene__req {
+  display: grid;
+  grid-template-columns: auto minmax(7em, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-lg);
+  color: var(--text);
+}
+
+.cutscene__req .hand-box {
+  align-self: center;
+  color: var(--ink);
+}
+
+.cutscene__req-label {
+  font-weight: 600;
+}
+
+.cutscene__req-value {
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ the controls */
+
+.cutscene__controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  border-top: 1px dashed var(--pencil-line);
+}
+
+.cutscene__back {
+  justify-self: start;
+}
+
+.cutscene__next {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-self: end;
+  padding-inline: var(--space-6);
+}
+
+.cutscene__progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.cutscene__dots {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cutscene__dot {
+  width: 10px;
+  height: 10px;
+  border: var(--stroke-pen) solid var(--ink);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.cutscene__dot[data-state='done'] {
+  background: var(--ink);
+}
+
+/* The beat showing: bigger, in highlighter, so it reads without colour too. */
+.cutscene__dot[data-state='current'] {
+  width: 16px;
+  height: 16px;
+  border-width: var(--stroke-marker);
+  background: var(--highlighter);
+}
+
+.cutscene__step {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.cutscene__keys {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+@keyframes cutscene-beat-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) rotate(-0.4deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cutscene__beat {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .cutscene__head,
+  .cutscene__stage {
+    padding-inline: var(--space-4);
+  }
+
+  .cutscene__controls {
+    padding-inline: var(--space-4);
+  }
+
+  .cutscene__heading {
+    font-size: var(--text-hand-lg);
+  }
+
+  .cutscene__beat[data-kind='tool'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cutscene__beat[data-kind='tool'] .cutscene__kicker {
+    padding-top: 0;
+    transform: none;
+  }
+
+  .cutscene__step,
+  .cutscene__keys {
+    display: none;
+  }
+}

@@ -1,6 +1,6 @@
 /*
  * The story: scenes (stage directions, lines, the stamp, the margin note), the all-hands panel, the briefing card and its
- * numbers drawn, the capstone's mark, and the promotion on the grade card.
+ * numbers drawn, the capstone's mark, and the promotion on the grade card. The briefing cutscene is `briefing.css`.
  */
 
 /* ------------------------------------------------------------------ a scene */
@@ -243,44 +243,14 @@
   color: var(--ink);
 }
 
-/* Erasmus's one line in the margin: pencil behind the red margin rule. */
-.brief-card__margin {
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--margin-rule);
-  font-family: var(--font-note);
-  font-size: var(--text-md);
-  line-height: 1.4;
-  color: var(--pencil);
-}
-
-.brief-card__more {
-  border-top: 1px dashed var(--pencil-line);
-  padding-top: var(--space-2);
-}
-
-.brief-card__more-toggle {
-  width: fit-content;
-  cursor: pointer;
-  font-family: var(--font-note);
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: var(--blue-pen);
-}
-
-.brief-card__more-toggle:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-  border-radius: var(--radius-sm);
-}
-
-.brief-card__more-body {
-  display: grid;
-  gap: var(--space-5);
-  padding-top: var(--space-3);
+/* Under the numbers: the napkin challenge, its working, and the way back to the cutscene. */
+.brief-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .briefing__challenge {
-  justify-self: start;
   border-style: dashed;
 }
 
@@ -393,7 +363,41 @@
   color: var(--ink);
 }
 
-/* ------------------------------------------------------------------ a coworker's sticky note, behind "more" */
+/* The data, where the level makes it matter: a label and its figures per line. */
+.numbers-card__data {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.numbers-card__fact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.numbers-card__fact dt {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.numbers-card__fact dt::after {
+  content: ':';
+}
+
+.numbers-card__fact dd {
+  margin: 0;
+  color: var(--text);
+}
+
+.numbers-card__run {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------------ a coworker's sticky note, on the cutscene's situation beat */
 
 .memo__sticky {
   justify-self: end;

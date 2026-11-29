@@ -30,20 +30,23 @@ function Screen() {
       return <LevelSelect />;
     case 'allHands':
       return <AllHandsRoute key={route.chapterId} chapterId={route.chapterId} />;
-    case 'level': {
+    case 'level':
+    case 'briefing': {
       const level = getLevel(route.levelId);
       if (!level) return <NotFound id={route.levelId} />;
-      // Keyed so every level starts from a fresh mode state.
-      return <LevelGate key={level.id} level={level} />;
+      // Keyed so every level starts from a fresh mode state; the briefing route is the same level, opening on its
+      // cutscene.
+      return <LevelGate key={level.id} level={level} replayBriefing={route.name === 'briefing'} />;
     }
   }
 }
 
 /**
  * A level opens only once the player has earned it (`progression/unlocks.ts`). The first time the player opens a
- * level in a chapter, the chapter's all-hands comes first.
+ * level in a chapter, the chapter's all-hands comes first, and flows straight into the level's briefing cutscene
+ * (which `LevelScreen` opens over the editor, so the editor never flashes in between).
  */
-function LevelGate({ level }: { level: Level }) {
+function LevelGate({ level, replayBriefing }: { level: Level; replayBriefing: boolean }) {
   const access = useLevelAccess(level.id);
   const chapter = chapterOf(level.id);
   const scene = chapter ? story.allHands(chapter.id) : null;
@@ -53,7 +56,7 @@ function LevelGate({ level }: { level: Level }) {
   if (intro && chapter && scene) {
     return <AllHandsScreen chapter={chapter} scene={scene} next={level} onContinue={() => setIntro(false)} />;
   }
-  return <LevelScreen level={level} />;
+  return <LevelScreen level={level} replayBriefing={replayBriefing} />;
 }
 
 /** `#/all-hands/<chapter id>`: a chapter's all-hands again, from the contents page. */

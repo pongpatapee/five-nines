@@ -62,7 +62,7 @@ describe('the introduction schedule', () => {
   });
 });
 
-describe('the popup, per player', () => {
+describe('the kinds still to introduce, per player', () => {
   it('shows each page its new kinds when played in order', () => {
     let seen = {};
     const shown: Record<string, ComponentKind[]> = {};

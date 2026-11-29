@@ -13,7 +13,9 @@
  */
 import type { LevelNumbers } from '@five-nines/sim';
 import { formatCount, formatDuration, formatMs } from '../../format.ts';
-import type { AllHandsScene, LevelMemo, Promotion, StoryScript } from '../contract.ts';
+import type { AllHandsScene, BriefingWords, LevelMemo, Promotion, StoryScript } from '../contract.ts';
+import { BRIEFINGS } from './briefings.ts';
+import { COMPONENT_NAMES } from './names.ts';
 import { bigCount, shareText } from './numbers.tsx';
 
 const n = formatCount;
@@ -38,7 +40,7 @@ interface LevelStory {
   /** What the level works on, beside its title. */
   product: string;
   hype: string;
-  /** The goal line on the briefing card. Levels without one keep their briefing prose in view. */
+  /** What passing means, in one plain line: the sidebar's goal and the cutscene's last beat. */
   goal?: string;
   translation(numbers: LevelNumbers): string;
   sticky?: { from: string; text: string };
@@ -74,52 +76,58 @@ const LEVELS: Readonly<Record<string, LevelStory>> = {
   },
   '04-read-all-about-it': {
     product: 'Everything News',
-    hype: "News is broken. We're not reporting the news. We're disrupting it. We aggregate from everywhere, which is where news comes from.",
+    hype: "News is broken. We're not reporting the news. We're disrupting it. From everywhere, which is where news comes from.",
+    goal: 'Keep every read fast through the breaking-news spike, on budget.',
     translation: (x) => {
       const { rps, sec } = spike(x);
-      return `${climb(x)} requests a second, and when a story breaks, ${rps} for ${sec} s. ${reads(x)} read one of ${bigCount(x.data?.keys?.count ?? 0)} articles, and a few of them get most of the reads.`;
+      return `${climb(x)} requests a second, ${rps} for ${sec} s when a story breaks. ${reads(x)} are reads of ${bigCount(x.data?.keys?.count ?? 0)} articles, and a few get most of them.`;
     },
   },
   '05-cache-miss': {
     product: 'Everything Chat · profile cards',
-    hype: 'Every conversation is a relationship. Every relationship is a platform. Also, Chat went viral. I did not see that coming. I saw it coming.',
+    hype: 'Every conversation is a relationship. Every relationship is a platform. Also, Chat went viral. I saw it coming.',
+    goal: 'Serve every profile read fast, never more than a moment out of date, on budget.',
     translation: (x) =>
-      `${climb(x)} requests a second, ${reads(x)} of them reading a profile, out of ${bigCount(x.data?.keys?.count ?? 0)}, all equally likely. A profile may be up to ${x.requirements.maxStalenessSec ?? 0} s out of date.`,
+      `${climb(x)} requests a second, ${reads(x)} reading one of ${bigCount(x.data?.keys?.count ?? 0)} profiles, all equally likely. A profile may be up to ${x.requirements.maxStalenessSec ?? 0} s out of date.`,
   },
   '06-bank-balance': {
     product: 'Everything Pay · the wallet',
-    hype: 'Money is just information that wants to be free. Not free free. Fee-free. Legal says I have to stop saying free.',
+    hype: 'Money is just information that wants to be free. Not free free. Fee-free. Legal wants me to stop.',
+    goal: 'Get through payday fast, and let everyone see their own transfer, on budget.',
     translation: (x) => {
       const { rps } = spike(x);
       const own = x.data?.readAfterWrite;
-      return `${climb(x)} requests a second, ${rps} on payday. ${reads(x)} reads, and ${shareText(own?.share ?? 0)} of reads are someone checking their balance right after their own transfer. They must see it.`;
+      return `${climb(x)} requests a second, ${rps} on payday. ${reads(x)} reads, and ${shareText(own?.share ?? 0)} of reads check a balance right after the reader's own transfer. They must see it.`;
     },
   },
   '07-the-write-wall': {
     product: 'Everything Social · reactions',
     hype: "Engagement is the new oxygen. Breathe it in. Then react to it. Then react to the reaction.",
-    translation: (x) =>
-      `${climb(x)} writes a second, and no reads: this is just the reactions service. At some point one post goes viral. Pick the shard key with care.`,
+    goal: 'Spread the writes so no database drowns, even when one post goes viral.',
+    translation: (x) => `${climb(x)} writes a second, and no reads. At some point one post goes viral. Pick the shard key with care.`,
     sticky: { from: 'Bex, Head of Growth', text: 'A celebrity signed up! Huge. Can we make sure they have a good time?' },
   },
   '08-thundering-herd': {
     product: 'Everything Store · opening day',
     hype: "Shopping, but disrupted. Imagine a store. Now imagine it's everything. That's the name.",
+    goal: 'Keep the database standing when the cache comes back empty, on budget.',
     translation: (x) =>
-      `${climb(x)} requests a second on opening day, ${reads(x)} of them reads over ${bigCount(x.data?.keys?.count ?? 0)} items, a few very popular. At some point the cache comes back empty.`,
+      `${climb(x)} requests a second, ${reads(x)} of them reads over ${bigCount(x.data?.keys?.count ?? 0)} items, a few very popular. At some point the cache comes back empty.`,
   },
   '09-stale-prices': {
     product: 'Everything Store · AI-powered pricing',
     hype: 'Our prices now have feelings. AI-powered feelings. They change when they want to. Respect that.',
+    goal: 'Keep prices fresh and reads fast. The budget stretches to a medium database, no further.',
     translation: (x) =>
       `${climb(x)} requests a second, ${reads(x)} reads over ${bigCount(x.data?.keys?.count ?? 0)} products, and every write is a price change. Show no price more than ${x.requirements.maxStalenessSec ?? 0} s old.`,
   },
   '10-flash-sale': {
     product: 'The Everything Drop · a flash sale',
     hype: "Scarcity is a feature. We're shipping it. There will only be a few. Of everything.",
+    goal: "Accept every order at once and charge each one in time, without tripping the provider's limit.",
     translation: (x) => {
       const { rps, sec } = spike(x);
-      return `${n(x.traffic.startRps)} orders a second, then ${rps} a second for ${sec} s. The payment provider takes ${n(x.payments?.rateLimitRps ?? 0)} charges a second, ${formatMs(x.payments?.latencyMs ?? 0)} each. Answer within ${formatMs(x.requirements.p99Ms)}, charge every order within ${formatDuration(x.requirements.processWithinSec ?? 0)}.`;
+      return `${n(x.traffic.startRps)} orders a second, then ${rps} for ${sec} s. The provider takes ${n(x.payments?.rateLimitRps ?? 0)} charges a second, ${formatMs(x.payments?.latencyMs ?? 0)} each. Charge every order within ${formatDuration(x.requirements.processWithinSec ?? 0)}.`;
     },
   },
 };
@@ -266,15 +274,54 @@ export const PROFILE_CARD = {
 
 function memo(levelId: string, numbers: LevelNumbers): LevelMemo | null {
   const story = LEVELS[levelId];
-  return story
-    ? { hype: story.hype, goal: story.goal ?? null, translation: story.translation(numbers), sticky: story.sticky ?? null }
-    : null;
+  return story ? { hype: story.hype, goal: story.goal ?? null, translation: story.translation(numbers), sticky: story.sticky ?? null } : null;
 }
+
+/** Smudge's warning on the cutscene's problem beat: what will strike, named, never timed. */
+function trouble(numbers: LevelNumbers): string | null {
+  const lines = numbers.surprises.flatMap((surprise) => {
+    switch (surprise.kind) {
+      case 'crash':
+        return [`I unplug your busiest ${COMPONENT_NAMES.appServer.concept}`];
+      case 'cacheRestart':
+        return ['I reboot your cache'];
+      case 'hotKey':
+        return [`${surprise.label} goes viral`];
+      case 'rateLimit':
+        // The provider's limit is the level's own, not something Smudge does.
+        return [];
+    }
+  });
+  return lines.length > 0 ? `heh. at some point, ${lines.join(', and ')}.` : null;
+}
+
+/** The briefing cutscene's fixed words. */
+const BRIEFING_WORDS: BriefingWords = {
+  name: 'Briefing',
+  eyebrow: (levelNumber) => `Briefing · page ${levelNumber}`,
+  headings: {
+    hype: 'The big idea',
+    situation: "What's happening",
+    problem: 'The problem',
+    numbers: 'The numbers',
+    goal: 'The goal',
+  },
+  tool: 'New tool',
+  step: (index, total) => `${index} of ${total}`,
+  next: 'Next',
+  back: 'Back',
+  skip: 'Skip to the editor',
+  start: 'Start building',
+  replay: 'Replay briefing',
+  keys: '→ or Enter next · ← back · Esc skip',
+};
 
 export const NOTEBOOK_STORY: StoryScript = {
   company: 'Everything Labs',
   product: (levelId) => LEVELS[levelId]?.product ?? null,
   memo,
+  briefing: (levelId) => BRIEFINGS[levelId] ?? null,
+  trouble,
   allHands: (chapterId) => ALL_HANDS[chapterId] ?? null,
   startingTitle: 'Synergy Intern',
   promotions: PROMOTIONS,
@@ -284,8 +331,8 @@ export const NOTEBOOK_STORY: StoryScript = {
     replayAllHands: 'all-hands',
     go: "Let's go",
     continueTo: (levelLabel) => `On to ${levelLabel}`,
-    more: 'More: the full briefing',
     goal: 'Goal',
+    briefing: BRIEFING_WORDS,
     promoted: 'Promotion',
   },
 };

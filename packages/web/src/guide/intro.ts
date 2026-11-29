@@ -1,7 +1,8 @@
 /**
  * Introducing components (docs/design.md, "Meeting a component"): which page introduces each kind, which kinds a page
  * still has to introduce to this player, and the small wiring diagram each introduction draws. Pure; the theme words
- * and draws the card (`ComponentIntro` in the theme contract), and the save records the kinds met.
+ * and draws the card (`ComponentIntro` in the theme contract), the page's briefing cutscene shows it as a tool beat,
+ * and the save records the kinds met.
  */
 import {
   CHAPTERS,
@@ -41,7 +42,7 @@ export function introductionSchedule(chapters: readonly Chapter[] = CHAPTERS, le
 
 /**
  * The kinds the first page introduces by itself: it is built around them (page 1 is the app server), so they get no
- * popup there. Their cards still open from the palette and the field guide.
+ * tool beat there. Their cards still open from the palette and the field guide.
  */
 export function selfTaught(schedule: readonly Introduction[] = SCHEDULE): readonly ComponentKind[] {
   return schedule[0]?.kinds ?? [];
@@ -50,7 +51,7 @@ export function selfTaught(schedule: readonly Introduction[] = SCHEDULE): readon
 const SCHEDULE = introductionSchedule();
 
 /**
- * The kinds to introduce as the player opens `level`: everything on its palette they haven't met, except what page 1
+ * The kinds still to introduce to this player on `level`: everything on its palette they haven't met, except what page 1
  * teaches by itself. In play order that is exactly the page's new kinds; a player who skipped ahead (`?unlock=all`)
  * also meets the kinds of the pages they skipped. Ordered so a kind comes before any whose diagram shows it (the
  * payment provider before the queue that feeds it).
@@ -65,6 +66,22 @@ export function pendingIntroductions(level: Pick<Level, 'components'>, met: MetC
     ordered.push(...left.splice(index === -1 ? 0 : index, 1));
   }
   return ordered;
+}
+
+/**
+ * The kinds a page's briefing cutscene introduces, one tool beat each: the kinds the schedule introduces on this page
+ * (always, so a replay still shows them) and any other kind on its palette the player hasn't met (catch-up for pages
+ * skipped with `?unlock=all`). For a player going in play order that is exactly the page's new kinds. Ordered as
+ * `pendingIntroductions` orders them.
+ */
+export function briefingIntroductions(
+  level: Pick<Level, 'id' | 'components'>,
+  met: MetComponents,
+  schedule: readonly Introduction[] = SCHEDULE,
+): ComponentKind[] {
+  const own = new Set(schedule.find((entry) => entry.levelId === level.id)?.kinds ?? []);
+  const unmetHere = Object.fromEntries(Object.entries(met).filter(([kind]) => !own.has(kind as ComponentKind))) as MetComponents;
+  return pendingIntroductions(level, unmetHere, schedule);
 }
 
 /** The kinds a save has met by having passed pages: every kind on a passed page's palette. */

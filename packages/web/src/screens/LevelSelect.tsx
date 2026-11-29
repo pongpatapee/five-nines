@@ -5,8 +5,9 @@ import { capitalize, formatMs, formatUsd, GRADE_LABELS } from '../format.ts';
 import { BADGE_IDS, MAX_NINES_PER_LEVEL, NINES_FOR_GRADE, ninesForGrade, type EarnedBadges, type LevelAccess } from '../progression/index.ts';
 import { tierPercent } from '../results/grading.ts';
 import { navigate, routeHref } from '../routing.ts';
-import { useBadges, usePeekedLevels } from '../state/index.ts';
-import { CampaignMap, cast, CastLine, lockSituation, marks, ProfileCard, troublemakerTease, words } from '../theme/index.ts';
+import { useBadges, usePeekedLevels, useSeenBriefings } from '../state/index.ts';
+import { CampaignMap, cast, CastLine, lockSituation, marks, ProfileCard, story, troublemakerTease, words } from '../theme/index.ts';
+import { briefingPending } from './briefing.ts';
 import { career, defaultSelection, nextChapterTarget, replaySuggestion, useCampaign, type CampaignState } from './campaign.ts';
 import { LevelProduct } from './LevelProduct.tsx';
 
@@ -143,6 +144,9 @@ function PageCard({
   const blocker = access.kind === 'previousLevel' ? LEVELS.findIndex((l) => l.id === access.levelId) : -1;
   const replay = access.kind === 'chapter' ? replaySuggestion(campaign) : null;
   const label = `${words.level} ${index + 1}`;
+  // Once the briefing has played (or the page has a grade), the card offers it again; before that, playing shows it.
+  const seenBriefings = useSeenBriefings();
+  const briefed = !briefingPending(level.id, { seenBriefings, bestGrades: campaign.best });
 
   return (
     <article className="index-card" aria-labelledby="page-card-title" data-locked={locked !== null}>
@@ -196,6 +200,12 @@ function PageCard({
             </span>
           </li>
         </ul>
+
+        {!locked && briefed && (
+          <a className="index-card__briefing" href={routeHref({ name: 'briefing', levelId: level.id })}>
+            {story.words.briefing.replay}
+          </a>
+        )}
 
         {locked && (
           <CastLine role={locked.role} size={64} className="index-card__lock" tone="alarm" lead="Locked">

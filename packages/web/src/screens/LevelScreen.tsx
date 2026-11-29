@@ -1,7 +1,6 @@
 import {
   LEVELS,
   validateDesign,
-  type ComponentKind,
   type Design,
   type Evaluation,
   type Level,
@@ -15,17 +14,17 @@ import { Editor } from '../editor/index.tsx';
 import { runEvaluation } from '../engine/index.ts';
 import { Playback } from '../playback/index.tsx';
 import { DebriefPanel, ResultsView } from '../results/index.ts';
-import { navigate, routeHref } from '../routing.ts';
+import { navigate, replaceRoute, routeHref } from '../routing.ts';
 import { formatDuration } from '../format.ts';
 import { peekCosts } from '../progression/index.ts';
 import { progressStore, useBestGrade, useDraft, useEstimate, usePeeked, useStashedDraft } from '../state/index.ts';
 import { FieldGuideProvider, useFieldGuide } from '../guide/FieldGuideProvider.tsx';
-import { pendingIntroductions } from '../guide/intro.ts';
 import { cast, fieldGuide, marks, words } from '../theme/index.ts';
 import { useEscape } from './escape.ts';
 import { GiveUpConfirm } from './GiveUpConfirm.tsx';
 import { HintsDialog } from './HintsDialog.tsx';
-import { IntroDialog } from './IntroDialog.tsx';
+import { BriefingScreen } from './BriefingScreen.tsx';
+import { briefingPending } from './briefing.ts';
 import { useHints } from './useHints.ts';
 import { EstimateStep } from './EstimateStep.tsx';
 import { BriefingPanel } from './BriefingPanel.tsx';
@@ -36,33 +35,36 @@ const NO_MARKS = {} as const;
 
 export interface LevelScreenProps {
   level: Level;
+  /** Open on the briefing cutscene even if it has been seen (`#/level/<id>/briefing`). */
+  replayBriefing?: boolean;
 }
 
-/** `#/level/<id>`: briefing on the left, the current mode (build, run, result) on the stage; the field guide over it. */
-export function LevelScreen({ level }: LevelScreenProps) {
+/**
+ * `#/level/<id>`: the briefing sidebar on the left, the current mode (build, run, result) on the stage; the field
+ * guide over it. On the player's first visit the briefing cutscene plays over it all first.
+ */
+export function LevelScreen({ level, replayBriefing = false }: LevelScreenProps) {
   return (
     <FieldGuideProvider>
-      <LevelPage level={level} />
+      <LevelPage level={level} replayBriefing={replayBriefing} />
     </FieldGuideProvider>
   );
 }
 
-function LevelPage({ level }: LevelScreenProps) {
+function LevelPage({ level, replayBriefing }: Required<LevelScreenProps>) {
   const guide = useFieldGuide();
   const [mode, dispatch] = useReducer(levelModeReducer, INITIAL_MODE);
   const [briefingCollapsed, setBriefingCollapsed] = useState(false);
   const [debriefOpen, setDebriefOpen] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
-  // Meeting a component: decided once as the page opens (after its chapter's all-hands, which comes first), from the
-  // kinds the player hasn't met. The component bar's side panel shows the same card for any kind picked on it.
-  const [intro, setIntro] = useState<readonly ComponentKind[] | null>(() => {
-    const kinds = pendingIntroductions(level, progressStore.getState().metComponents);
-    return kinds.length > 0 ? kinds : null;
-  });
-  const closeIntro = useCallback(() => {
-    if (intro) progressStore.getState().markComponentsMet(intro);
-    setIntro(null);
-  }, [intro]);
+  // The briefing cutscene: decided once as the page opens (after its chapter's all-hands, which comes first), on the
+  // player's first visit; replayable from the sidebar. It introduces the page's new components too.
+  const [briefingOpen, setBriefingOpen] = useState(() => replayBriefing || briefingPending(level.id, progressStore.getState()));
+  const closeBriefing = useCallback(() => {
+    setBriefingOpen(false);
+    // Opened from the contents card: the address goes back to the level, so a reload doesn't replay it.
+    if (replayBriefing) replaceRoute({ name: 'level', levelId: level.id });
+  }, [level.id, replayBriefing]);
   const hints = useHints(level, mode);
   const peeked = usePeeked(level.id);
   const stashed = useStashedDraft(level.id);
@@ -187,7 +189,8 @@ function LevelPage({ level }: LevelScreenProps) {
   }, [resultEvaluation]);
 
   return (
-    <div className={`level-screen${briefingCollapsed ? ' is-briefing-collapsed' : ''}`}>
+    <>
+    <div className={`level-screen${briefingCollapsed ? ' is-briefing-collapsed' : ''}`} inert={briefingOpen}>
       <TopBar
         level={level}
         levelNumber={levelIndex + 1}
@@ -209,6 +212,7 @@ function LevelPage({ level }: LevelScreenProps) {
           onShowEstimateWorking={canReviewEstimate && !estimateOpen ? () => setEstimateOpen('review') : null}
           onOpenEstimate={mode.kind === 'build' && level.estimate && !estimateOpen ? () => setEstimateOpen('ask') : null}
           estimateBonus={estimateRecord?.close ?? false}
+          onReplayBriefing={mode.kind === 'build' || mode.kind === 'result' ? () => setBriefingOpen(true) : null}
         />
         <main className="level-screen__stage" data-mode={mode.kind}>
           {mode.kind === 'build' && (
@@ -221,7 +225,7 @@ function LevelPage({ level }: LevelScreenProps) {
                 onRun={handleRun}
                 onReset={handleReset}
                 notice={mode.notice}
-                active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen && !intro}
+                active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen && !briefingOpen}
               />
               {estimateOpen && level.estimate && (
                 <EstimateStep
@@ -305,8 +309,9 @@ function LevelPage({ level }: LevelScreenProps) {
         />
       )}
       {confirmingPeek && <GiveUpConfirm onConfirm={confirmPeek} onCancel={() => setConfirmingPeek(null)} />}
-      {intro && mode.kind === 'build' && <IntroDialog key={intro.join()} kinds={intro} onClose={closeIntro} />}
     </div>
+    {briefingOpen && <BriefingScreen level={level} onClose={closeBriefing} />}
+    </>
   );
 }
 
