@@ -71,7 +71,7 @@ export function numbersText(n: LevelNumbers): NumbersText {
       value: startRps === sustainedRps ? `${formatCount(sustainedRps)} ${per}` : `${formatCount(startRps)} → ${formatCount(sustainedRps)} ${per}`,
     },
     ...spikes.map((spike) => ({ label: 'Spike', value: `${formatCount(spike.rps)} for ${spike.durationSec} s` })),
-    { label: 'CPU per request', value: formatMs(n.cpuMsPerRequest) },
+    ...(n.media?.share === 1 ? [] : [{ label: n.media ? 'CPU per page request' : 'CPU per request', value: formatMs(n.cpuMsPerRequest) }]),
     { label: 'Request timeout', value: formatMs(n.timeoutMs) },
   ];
 

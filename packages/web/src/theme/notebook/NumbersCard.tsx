@@ -92,7 +92,9 @@ export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traff
   const spike = spikes[0];
   const r = numbers.requirements;
   const work = [
-    `${formatMs(numbers.cpuMsPerRequest)} CPU each`,
+    ...(numbers.media?.share === 1 ? [] : [`${formatMs(numbers.cpuMsPerRequest)} CPU ${numbers.media ? 'per page' : 'each'}`]),
+    ...(numbers.media ? [numbers.media.share === 1 ? `all ${numbers.media.label}` : `${shareText(numbers.media.share)} ${numbers.media.label}`] : []),
+    ...(numbers.regions ? [`users on ${numbers.regions.users.length} continents`] : []),
     ...(numbers.data
       ? [numbers.data.readShare === 0 ? 'all writes' : `${shareText(numbers.data.readShare)} reads`]
       : []),

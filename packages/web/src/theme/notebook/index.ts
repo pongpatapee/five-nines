@@ -52,6 +52,7 @@ export const notebookTheme: Theme = {
     homeLong: 'table of contents',
     cover: 'cover',
     tagline: "an engineer's field notebook",
+    regionDark: 'dark',
   },
   componentNames: COMPONENT_NAMES,
   regionNames: REGION_NAMES,

@@ -230,7 +230,7 @@ export const COMPONENTS: Registry = {
     priceLabel: 'pay per use',
     create: (id, level) => ({ id, kind: 'blobStorage', ...placed(level) }),
     summary: (spec) =>
-      withRegion(`${formatCompact(BLOB_STORAGE.readsPerSecPerPrefix)} GETs/s · ${formatMs(BLOB_STORAGE.firstByteMs)}`, spec),
+      withRegion(`≤ ${formatCompact(BLOB_STORAGE.readsPerSecPerPrefix)} GETs/s`, spec),
     copies: () => 1,
     follows: ['cdn'],
     reference: {

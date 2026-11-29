@@ -125,5 +125,19 @@ describe('sampleFrame: data tier', () => {
     expect(live.edges['db->replicas']).toEqual({ rps: expect.closeTo(40, 12), writeRps: expect.closeTo(40, 12) });
     expect(live.nodes['cache']!.replicationLagSec).toBeUndefined();
   });
-});
 
+  it('carries the worldwide stats: edge hit rates blended, a dark region and DNS rotation as they stand', () => {
+    const node = (hit: number, dark: boolean) => ({ arrivalRps: 10, failedRps: 0, instances: [], edgeHitRates: { 'eu-west-1': hit }, dark, inDnsRotation: dark ? 1 : 2 });
+    const timeline: TimelineFrame[] = [0, 1].map((atSec) => ({
+      atSec,
+      offeredRps: 10,
+      p99Ms: 11,
+      failedRps: 0,
+      nodes: { cdn: node(atSec === 0 ? 0.5 : 0.9, atSec === 1) },
+      edges: {},
+    }));
+    const early = sampleFrame(timeline, 1)!.nodes['cdn']!;
+    expect(early.edgeHitRates!['eu-west-1']).toBeCloseTo(0.7);
+    expect(sampleFrame(timeline, 1.9)!.nodes['cdn']).toMatchObject({ dark: true, inDnsRotation: 1 });
+  });
+});

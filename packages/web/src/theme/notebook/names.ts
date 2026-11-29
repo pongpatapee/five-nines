@@ -83,7 +83,7 @@ export const COMPONENT_NAMES: Readonly<Record<NamedKind, ComponentName>> = {
 
 /** The game's three AWS regions, by where their data centres are and whose users are near. */
 export const REGION_NAMES: Readonly<Record<RegionId, RegionName>> = {
-  'us-east-1': { place: 'N. Virginia', area: 'North America' },
-  'eu-west-1': { place: 'Ireland', area: 'Europe' },
-  'ap-southeast-1': { place: 'Singapore', area: 'Asia' },
+  'us-east-1': { place: 'N. Virginia', area: 'North America', areaShort: 'N. America' },
+  'eu-west-1': { place: 'Ireland', area: 'Europe', areaShort: 'Europe' },
+  'ap-southeast-1': { place: 'Singapore', area: 'Asia', areaShort: 'Asia' },
 };

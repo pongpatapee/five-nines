@@ -352,6 +352,8 @@ export interface ThemeWords {
   cover: string;
   /** The line under the wordmark. */
   tagline: string;
+  /** On a machine in a region that has gone dark, in place of its busy dial: "dark". */
+  regionDark: string;
 }
 
 /**
@@ -381,6 +383,8 @@ export interface RegionName {
   place: string;
   /** The part of the world its nearby users are in: "Europe". */
   area: string;
+  /** The area, short enough for a canvas row: "N. America". */
+  areaShort: string;
 }
 
 // ---------------------------------------------------------------------------- widgets

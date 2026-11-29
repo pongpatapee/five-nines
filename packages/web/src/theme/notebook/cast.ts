@@ -92,12 +92,15 @@ const OPTION_WORDS: Record<DesignOption, string> = {
   invalidates: 'invalidate on write',
   readYourWrites: 'read-your-writes',
   regionRetries: 'retries in another region',
+  fastChecks: '10 s checks',
 };
 
 /** "6 medium servers (1 spare), load balancer + retries, medium database". */
 function designSketch(sketch: DesignSketch): string {
   const words: string[] = [];
-  let balancerSaid = false;
+  const placed = sketch.parts.some((part) => part.region);
+  // With regions, every region has its own balancer: say so once, at the end, rather than after the first servers.
+  let balancerSaid = placed;
   for (const part of sketch.parts) {
     const nouns = SKETCH_NOUNS[part.kind];
     if (!nouns) continue;
@@ -116,7 +119,8 @@ function designSketch(sketch: DesignSketch): string {
     }
   }
   if (sketch.balanced && !balancerSaid) words.unshift(sketch.retries ? 'load balancer + retries' : 'load balancer');
-  if (sketch.spare && sketch.parts.some((part) => part.region)) words.push('room to lose a region');
+  if (placed && sketch.balanced) words.push(sketch.retries ? 'a load balancer per region + retries' : 'a load balancer per region');
+  if (placed && sketch.spare) words.push('room to lose a region');
   return words.join(', ');
 }
 

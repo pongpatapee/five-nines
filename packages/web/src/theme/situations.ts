@@ -808,10 +808,15 @@ export interface DesignPart {
 }
 
 /** A design choice beyond size and count. */
-export type DesignOption = 'replicated' | 'coalescing' | 'invalidates' | 'readYourWrites' | 'regionRetries';
+export type DesignOption = 'replicated' | 'coalescing' | 'invalidates' | 'readYourWrites' | 'regionRetries' | 'fastChecks';
 
 function designOptions(node: Design['nodes'][number]): DesignOption[] {
-  if (node.kind === 'dns' && node.retryOtherRegion) return ['regionRetries'];
+  if (node.kind === 'dns') {
+    const options: DesignOption[] = [];
+    if (node.retryOtherRegion) options.push('regionRetries');
+    if (node.healthCheckIntervalSec === 10) options.push('fastChecks');
+    return options;
+  }
   if (node.kind === 'cache') {
     return [
       ...(node.replicated ? (['replicated'] as const) : []),
