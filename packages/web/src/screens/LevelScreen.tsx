@@ -1,4 +1,12 @@
-import { designCostUsdPerMonth, LEVELS, nodeCostsUsdPerMonth, validateDesign, type Design, type Evaluation, type Level } from '@five-nines/sim';
+import {
+  LEVELS,
+  nodeCostsUsdPerMonth,
+  validateDesign,
+  type ComponentKind,
+  type Design,
+  type Evaluation,
+  type Level,
+} from '@five-nines/sim';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { playCue } from '../audio/sfx.ts';
 import { SoundToggle } from '../audio/SoundToggle.tsx';
@@ -13,13 +21,14 @@ import { formatDuration } from '../format.ts';
 import { peekCosts } from '../progression/index.ts';
 import { progressStore, useBestGrade, useDraft, useEstimate, usePeeked, useStashedDraft } from '../state/index.ts';
 import { FieldGuideProvider, useFieldGuide } from '../guide/FieldGuideProvider.tsx';
+import { pendingIntroductions } from '../guide/intro.ts';
 import { cast, fieldGuide, marks, words } from '../theme/index.ts';
 import { useEscape } from './escape.ts';
 import { GiveUpConfirm } from './GiveUpConfirm.tsx';
 import { HintsDialog } from './HintsDialog.tsx';
+import { IntroDialog } from './IntroDialog.tsx';
 import { useHints } from './useHints.ts';
 import { EstimateStep } from './EstimateStep.tsx';
-import { CostMeter } from './CostMeter.tsx';
 import { BriefingPanel } from './BriefingPanel.tsx';
 import { useCampaign } from './campaign.ts';
 import { INITIAL_MODE, levelModeReducer, type LevelMode, type ResultView } from './levelMode.ts';
@@ -45,6 +54,16 @@ function LevelPage({ level }: LevelScreenProps) {
   const [briefingCollapsed, setBriefingCollapsed] = useState(false);
   const [debriefOpen, setDebriefOpen] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
+  // Meeting a component: decided once as the page opens (after its chapter's all-hands, which comes first), from the
+  // kinds the player hasn't met. The component bar's side panel shows the same card for any kind picked on it.
+  const [intro, setIntro] = useState<readonly ComponentKind[] | null>(() => {
+    const kinds = pendingIntroductions(level, progressStore.getState().metComponents);
+    return kinds.length > 0 ? kinds : null;
+  });
+  const closeIntro = useCallback(() => {
+    if (intro) progressStore.getState().markComponentsMet(intro);
+    setIntro(null);
+  }, [intro]);
   const hints = useHints(level, mode);
   const peeked = usePeeked(level.id);
   const stashed = useStashedDraft(level.id);
@@ -159,7 +178,6 @@ function LevelPage({ level }: LevelScreenProps) {
     [nextLevel],
   );
 
-  const shownDraft = mode.kind === 'build' ? draft : mode.draft;
   // A failed run's result keeps the root-cause node circled on the canvas behind the grade card, where the mentor's
   // callout points.
   const resultEvaluation = mode.kind === 'result' ? mode.evaluation : null;
@@ -174,7 +192,6 @@ function LevelPage({ level }: LevelScreenProps) {
         level={level}
         levelNumber={levelIndex + 1}
         mode={mode}
-        cost={briefingCollapsed ? designCostUsdPerMonth(shownDraft.design, level) : null}
         onShowSolution={mode.kind === 'build' || mode.kind === 'result' ? showSolution : null}
         solutionLabel={solutionCosts ? cast.giveUp.show : cast.giveUp.showFree}
         onSwitchBack={mode.kind === 'build' && stashed ? handleSwitchBack : null}
@@ -187,7 +204,6 @@ function LevelPage({ level }: LevelScreenProps) {
         <BriefingPanel
           level={level}
           levelNumber={levelIndex + 1}
-          design={shownDraft.design}
           collapsed={briefingCollapsed}
           onToggle={() => setBriefingCollapsed((c) => !c)}
           onShowEstimateWorking={canReviewEstimate && !estimateOpen ? () => setEstimateOpen('review') : null}
@@ -205,7 +221,7 @@ function LevelPage({ level }: LevelScreenProps) {
                 onRun={handleRun}
                 onReset={handleReset}
                 notice={mode.notice}
-                active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen}
+                active={!debriefOpen && !estimateOpen && !hintsOpen && !confirmingPeek && !guide?.isOpen && !intro}
               />
               {estimateOpen && level.estimate && (
                 <EstimateStep
@@ -289,6 +305,7 @@ function LevelPage({ level }: LevelScreenProps) {
         />
       )}
       {confirmingPeek && <GiveUpConfirm onConfirm={confirmPeek} onCancel={() => setConfirmingPeek(null)} />}
+      {intro && mode.kind === 'build' && <IntroDialog key={intro.join()} kinds={intro} onClose={closeIntro} />}
     </div>
   );
 }
@@ -303,7 +320,6 @@ function TopBar({
   level,
   levelNumber,
   mode,
-  cost,
   onShowSolution,
   solutionLabel,
   onSwitchBack,
@@ -315,8 +331,6 @@ function TopBar({
   level: Level;
   levelNumber: number;
   mode: LevelMode;
-  /** Shown compactly when the briefing panel (and its cost meter) is collapsed. */
-  cost: number | null;
   /** The solution page, behind a confirm while it costs something. Null when it can't open now. */
   onShowSolution: (() => void) | null;
   solutionLabel: string;
@@ -352,9 +366,6 @@ function TopBar({
         ))}
       </ol>
       <div className="topbar__actions">
-        {cost !== null && (
-          <CostMeter costUsdPerMonth={cost} budgetUsdPerMonth={level.requirements.budgetUsdPerMonth} compact />
-        )}
         {onOpenEstimate && (
           <button type="button" className="btn btn--sm btn--ghost topbar__estimate" onClick={onOpenEstimate}>
             Napkin math

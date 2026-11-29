@@ -7,7 +7,7 @@ import type { EstimateRecord } from '../state/index.ts';
 import { cast, CastLine, marks, NapkinWorking, NumbersBox } from '../theme/index.ts';
 import { ESTIMATE_GUIDE_ENTRY } from '../guide/guide.ts';
 import { GuideLink } from '../guide/FieldGuideProvider.tsx';
-import { useEscape, useRestoreFocus } from './escape.ts';
+import { useBackdropClose, useEscape, useRestoreFocus } from './escape.ts';
 import { isDurationQuantity, parseEstimateInput } from './estimate.ts';
 
 export interface EstimateStepProps {
@@ -60,6 +60,8 @@ export function EstimateStep({ level, estimate, record, onAnswer, onSkip, onClos
 
   // Esc leaves the step. The step is opt-in, so leaving it unanswered is not a skip: the challenge stays open.
   useEscape(onClose);
+  // Like Esc and "Not now": nothing is recorded, and the bonus stays on offer.
+  const backdrop = useBackdropClose(onClose);
   useRestoreFocus();
 
   const check = (event: FormEvent) => {
@@ -78,7 +80,7 @@ export function EstimateStep({ level, estimate, record, onAnswer, onSkip, onClos
   const show = formatEstimate;
 
   return (
-    <div className="estimate-overlay">
+    <div className="estimate-overlay" {...backdrop}>
       <section className="estimate-card" role="dialog" aria-labelledby="estimate-title">
         <span className="tape tape--center" aria-hidden />
         <h2 ref={titleRef} id="estimate-title" className="estimate-card__title hand" tabIndex={-1}>

@@ -13,23 +13,24 @@ export interface InspectorProps {
   /** Expected load at the level's peak for the current draft. */
   load: PeakLoad;
   /** Already resolved against the draft: never points at something that doesn't exist. */
-  selection: CanvasSelection | null;
+  selection: CanvasSelection;
   onNodeChange(node: NodeSpec): void;
+  /** The node a hovered option would make, or null: the cost meter above Run previews it. */
+  onNodePreview(node: NodeSpec | null): void;
   onDelete(): void;
 }
 
-/** Settings for the selected node or edge, or a short how-to when nothing is selected. */
-export function Inspector({ level, draft, load, selection, onNodeChange, onDelete }: InspectorProps) {
-  if (!selection) return <HowTo />;
+/** Settings and expected load for the selected node, or what the selected connection is. */
+export function Inspector({ level, draft, load, selection, onNodeChange, onNodePreview, onDelete }: InspectorProps) {
   if (selection.kind === 'edge') return <EdgeInspector edge={selection.edge} onDelete={onDelete} />;
   if (selection.id === CLIENTS_ID) return <ClientsInspector />;
 
   const node = draft.design.nodes.find((n) => n.id === selection.id);
-  if (!node) return <HowTo />;
+  if (!node) return null;
   return (
     <section className="editor-section inspector" aria-label={`Inspector: ${node.id}`}>
       <InspectorHeader kind={node.kind} title={node.id} onDelete={onDelete} />
-      <NodeFields key={node.id} spec={node} onChange={onNodeChange} level={level} />
+      <NodeFields key={node.id} spec={node} onChange={onNodeChange} onPreview={onNodePreview} level={level} />
       <div className="inspector__cost">
         <span className="muted">Monthly cost</span>
         <span className="num">{formatUsdPerMonth(nodeCostsUsdPerMonth(draft.design, level)[node.id] ?? 0)}</span>
@@ -83,32 +84,6 @@ function ClientsInspector() {
         Your users on the internet. They send the level's traffic to whichever component you connect them to, and
         every request that fails or times out counts against your availability. They can't be deleted, and they can
         connect to exactly one component.
-      </p>
-    </section>
-  );
-}
-
-function HowTo() {
-  return (
-    <section className="editor-section inspector" aria-label="How to build">
-      <div className="editor-section__title">How to build</div>
-      <ol className="howto">
-        <li>
-          <strong>Add</strong> components: click one above, or drag it onto the canvas.
-        </li>
-        <li>
-          <strong>Connect</strong> them: drag from a node's right handle to another node's left handle, starting at
-          the clients.
-        </li>
-        <li>
-          <strong>Configure</strong>: select a node to change its settings here.
-        </li>
-        <li>
-          <strong>Run</strong> the simulation with the button below or <span className="kbd">R</span>.
-        </li>
-      </ol>
-      <p className="field__help">
-        Select anything and press <span className="kbd">Del</span> to remove it.
       </p>
     </section>
   );

@@ -212,6 +212,38 @@ const TEXT: Audit[] = [
   { selector: '.cover__founder .cast-line__bubble', on: ['var(--paper-card)'] },
   { selector: '.cover__go', on: ['var(--cta)'] },
   { selector: '.cover__contents', on: ['var(--cover)'] },
+  // Meeting a component: the index card, its diagram's labels (the new kind's on highlighter), Erasmus's line on its
+  // highlighter wash (checked against the full highlighter), the popup's kicker and step, and the palette's "?".
+  { selector: '.intro-dialog__kicker', on: ['var(--paper)'] },
+  { selector: '.intro-dialog__step', on: ['var(--paper)'] },
+  { selector: '.intro-card__product', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__concept', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__label', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__text', on: ['var(--paper-card)'] },
+  { selector: '.intro-card__tip', on: ['var(--paper-card)', 'var(--highlighter)'] },
+  { selector: '.intro-card__tip-who', on: ['var(--highlighter)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.intro-diagram__label', on: ['var(--paper-card)', 'var(--highlighter)'] },
+  // The cost meter in the top bar, in each standing, and a pending choice's change beside it.
+  { selector: '.cost-meter__value', on: ['var(--paper)'] },
+  { selector: '.cost-meter__budget', on: ['var(--paper)'] },
+  { selector: ".cost-meter[data-standing='close'] .cost-meter__value", on: ['var(--paper)'], inheritsSize: 'var(--text-md)' },
+  { selector: ".cost-meter[data-standing='over'] .cost-meter__value", on: ['var(--paper)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.cost-meter__preview', on: ['var(--paper)'] },
+  { selector: ".cost-meter__preview[data-standing='close']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
+  { selector: ".cost-meter__preview[data-standing='over']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
+  // Building: the component bar's tooltip, the canvas hint, the panel's way back to the checks and the picked card.
+  { selector: '.component-bar__label', on: ['var(--paper-card)', 'var(--surface-hover)', 'var(--highlighter)'] },
+  { selector: '.component-bar__tip-product', on: ['var(--paper-card)'] },
+  { selector: '.component-bar__tip-concept', on: ['var(--paper-card)'] },
+  { selector: '.component-bar__tip-price', on: ['var(--paper-card)'] },
+  { selector: '.canvas-hint', on: ['var(--sticky)'] },
+  { selector: '.editor-sidebar__checks', on: ['var(--paper-card)', 'var(--surface-hover)'] },
+  { selector: '.editor-sidebar__checks[data-errors]', on: ['var(--paper-card)', 'var(--surface-hover)'], inheritsSize: 'var(--text-sm)' },
+  { selector: '.component-info__price', on: ['var(--paper-card)'] },
+  { selector: '.component-info__per', on: ['var(--paper-card)'] },
+  // Drawing a line: the tick or cross on each node, and why a node refuses it.
+  { selector: '.design-node__connect-mark', on: ['var(--paper-card)'], colors: ['var(--healthy)', 'var(--failing)'] },
+  { selector: '.design-node__connect-reason', on: ['var(--paper-card)'] },
 ];
 
 /**
@@ -259,6 +291,12 @@ describe('legibility of the rewards and chapter 3 elements', () => {
   it.each(EVENT_CROSSES)('%s stands out from the paper', (selector) => {
     const color = rules.get(selector)!.get('background')!;
     for (const paper of TIMELINE_PAPERS) expect(contrast(color, paper), `${color} on ${paper}`).toBeGreaterThanOrEqual(3);
+  });
+
+  it("draws the connection marks' frames at least 3:1", () => {
+    for (const line of ['var(--healthy-line)', 'var(--failing-line)']) {
+      for (const paper of ['var(--paper-card)', 'var(--paper)']) expect(contrast(line, paper), `${line} on ${paper}`).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('inks earned badge seals at least 3:1', () => {

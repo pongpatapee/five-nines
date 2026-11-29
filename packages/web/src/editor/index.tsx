@@ -1,11 +1,23 @@
 /**
- * Build mode: the editable canvas plus a sidebar with the palette, inspector, live validation and the Run bar.
+ * Build mode: the editable canvas with the component bar floating over it, and a side panel that shows one thing at a
+ * time (docs/design.md, "Build"): the card of the kind picked on the bar, else the selected node's or line's settings,
+ * else the design checks. The cost meter and Run sit pinned at the panel's foot.
  *
  * The editor owns only UI state (selection). The draft lives in the store; every edit goes through `onDraftChange`
  * using the pure draft operations from `canvas/`.
  */
-import { nodeCostsUsdPerMonth, peakLoad, type ComponentKind, type DesignIssue, type Edge, type Level, type NodeSpec } from '@five-nines/sim';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import {
+  checkConnection,
+  designCostUsdPerMonth,
+  nodeCostsUsdPerMonth,
+  peakLoad,
+  type ComponentKind,
+  type DesignIssue,
+  type Edge,
+  type Level,
+  type NodeSpec,
+} from '@five-nines/sim';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   addNode,
   connect,
@@ -24,11 +36,17 @@ import {
   type Draft,
   type XY,
 } from '../canvas/index.ts';
+import { useEscape } from '../screens/escape.ts';
+import { build } from '../theme/index.ts';
 import { isTypingTarget, PALETTE_DRAG_TYPE } from './config.ts';
 import { Inspector } from './Inspector.tsx';
 import { IssueList } from './IssueList.tsx';
 import { issueMarks, runBlocker, sortIssues } from './issues.ts';
-import { Palette } from './Palette.tsx';
+import { ComponentInfo } from './ComponentInfo.tsx';
+import { pendingDesign } from './pending.ts';
+import { CostMeter } from './CostMeter.tsx';
+import { costPreview } from './cost.ts';
+import { ComponentToolbar } from './ComponentToolbar.tsx';
 import {
   centeredAt,
   findFreeSpot,
@@ -74,8 +92,45 @@ export interface EditorProps {
 
 export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, notice, active = true }: EditorProps) {
   const handleRef = useRef<CanvasHandle | null>(null);
-  const [rawSelection, setSelection] = useState<CanvasSelection | null>(null);
+  const [rawSelection, setRawSelection] = useState<CanvasSelection | null>(null);
   const selection = resolveSelection(draft, rawSelection);
+  // The kind picked on the component bar, waiting for a click on the canvas. Picking one clears the selection, and
+  // selecting something puts it down, so the side panel always shows the one thing the player last reached for.
+  const [armed, setArmed] = useState<ComponentKind | null>(null);
+  const setSelection = useCallback((next: CanvasSelection | null) => {
+    setRawSelection(next);
+    if (next) setArmed(null);
+  }, []);
+  const arm = (kind: ComponentKind | null) => {
+    setArmed(kind);
+    if (kind) setRawSelection(null);
+  };
+  useEscape(() => setArmed(null), active && armed !== null);
+
+  // The band at the top of the canvas the component bar covers, measured from the bar itself (plus a margin), so the
+  // first view fits the design below it whatever the bar's height. Measured before the canvas first frames the design.
+  const canvasTopRef = useRef<HTMLDivElement>(null);
+  const [barReserve, setBarReserve] = useState(0);
+  useLayoutEffect(() => {
+    const top = canvasTopRef.current;
+    const bar = top?.querySelector('[role="toolbar"]');
+    const canvas = top?.parentElement;
+    if (!bar || !canvas) return;
+    setBarReserve(Math.ceil(bar.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top) + BAR_MARGIN);
+  }, [level.components]);
+
+  // The cost of what the player is reaching for, shown on the meter above Run: the kind under the pointer on the bar,
+  // else the picked one (as added), else the option hovered in the inspector of the selected node.
+  const [hoveredKind, setHoveredKind] = useState<ComponentKind | null>(null);
+  const [hoveredSpec, setHoveredSpec] = useState<NodeSpec | null>(null);
+  const pendingKind = hoveredKind ?? armed;
+  const selectedId = selection?.kind === 'node' ? selection.id : null;
+  const previewDesign = useMemo(
+    () => pendingDesign(draft, level, { kind: pendingKind, node: hoveredSpec?.id === selectedId ? hoveredSpec : null }),
+    [draft, level, pendingKind, hoveredSpec, selectedId],
+  );
+  const budget = level.requirements.budgetUsdPerMonth;
+  const preview = costPreview(draft.design, previewDesign, level);
 
   const sortedIssues = useMemo(() => sortIssues(issues), [issues]);
   const marks = useMemo(() => issueMarks(issues), [issues]);
@@ -94,6 +149,11 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
   }, []);
   const handleMove = useCallback((id: string, position: XY) => onDraftChange(moveNode(draft, id, position)), [draft, onDraftChange]);
   const handleConnect = useCallback((edge: Edge) => onDraftChange(connect(draft, edge)), [draft, onDraftChange]);
+  // The one rule for a new line: the canvas asks it to accept a drop and to mark the nodes while one is drawn.
+  const connectionRule = useCallback(
+    (edge: Edge) => checkConnection(draft.design, level, edge)?.message ?? null,
+    [draft.design, level],
+  );
   const handleDelete = useCallback(
     (request: DeleteRequest) => onDraftChange(removeElements(draft, request)),
     [draft, onDraftChange],
@@ -107,7 +167,8 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
     setSelection({ kind: 'node', id });
   };
 
-  // A clicked palette item goes to its natural place in the flow, and the view follows it there.
+  // From the panel's "Add to canvas" (no pointer needed): the kind goes to its natural place in the flow, and the
+  // view follows it there.
   const addInFlow = (kind: ComponentKind) => {
     const handle = handleRef.current;
     const occupied = occupiedRects(draft, handle?.getNodeRects() ?? {});
@@ -128,6 +189,13 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
     if (!event.dataTransfer.types.includes(PALETTE_DRAG_TYPE)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
+  };
+
+  // A picked kind goes where the player clicks, nudged to the nearest free spot.
+  const handlePaneClick = (point: XY) => {
+    if (!armed) return;
+    const occupied = occupiedRects(draft, handleRef.current?.getNodeRects() ?? {});
+    addAt(armed, findFreeSpot({ preferred: centeredAt(point), occupied }));
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -160,8 +228,23 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
 
   const reset = () => {
     setSelection(null);
+    setArmed(null);
     onReset();
   };
+  const showChecks = () => {
+    setSelection(null);
+    setArmed(null);
+  };
+
+  // What the canvas says to a new player: how to place, then how to connect; while a kind is picked, how to put it.
+  const hint = armed
+    ? build.armed(armed)
+    : draft.design.nodes.length === 0
+      ? build.place
+      : draft.design.edges.length === 0
+        ? build.connect
+        : null;
+  const errorCount = issues.filter((issue) => issue.severity === 'error').length;
 
   // R runs the design, unless the player is typing.
   const run = useCallback(() => {
@@ -182,7 +265,11 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
 
   return (
     <div className="editor" inert={!active}>
-      <div className="editor__canvas" onDragOver={handleDragOver} onDrop={handleDrop}>
+      <div
+        className={`editor__canvas${armed ? ' is-armed' : ''}`}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+      >
         <DesignCanvas
           mode="editable"
           draft={draft}
@@ -193,19 +280,48 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
           costs={costs}
           onNodeMove={handleMove}
           onConnect={handleConnect}
+          connectionRule={connectionRule}
           onDelete={handleDelete}
           onReady={handleReady}
+          onPaneClick={handlePaneClick}
+          reserveTop={barReserve}
           deleteKey={active}
         />
+        <div className="canvas-top" ref={canvasTopRef}>
+          <ComponentToolbar components={level.components} armed={armed} onArm={arm} onHover={setHoveredKind} />
+          {hint && (
+            <p className="canvas-hint" role="status" data-stage={armed ? 'armed' : draft.design.nodes.length === 0 ? 'place' : 'connect'}>
+              {hint}
+            </p>
+          )}
+        </div>
       </div>
       <aside className="editor-sidebar" aria-label="Build tools">
         <div className="editor-sidebar__scroll">
-          <Palette components={level.components} onAdd={addInFlow} />
-          <Inspector level={level} draft={draft} load={load} selection={selection} onNodeChange={updateNode} onDelete={deleteSelection} />
-          <IssueList issues={sortedIssues} onSelectNode={selectNode} />
+          {armed ? (
+            <ComponentInfo kind={armed} onAdd={() => addInFlow(armed)} />
+          ) : selection ? (
+            <Inspector level={level} draft={draft} load={load} selection={selection} onNodeChange={updateNode} onNodePreview={setHoveredSpec} onDelete={deleteSelection} />
+          ) : (
+            <IssueList issues={sortedIssues} onSelectNode={selectNode} />
+          )}
         </div>
-        <RunBar blocker={blocker} notice={notice} onRun={run} onReset={reset} />
+        {(armed || selection) && (
+          <button type="button" className="editor-sidebar__checks" data-errors={errorCount > 0 || undefined} onClick={showChecks}>
+            {build.checksSummary(errorCount, issues.length - errorCount)}
+          </button>
+        )}
+        <RunBar
+          blocker={blocker}
+          notice={notice}
+          onRun={run}
+          onReset={reset}
+          meter={<CostMeter costUsdPerMonth={designCostUsdPerMonth(draft.design, level)} budgetUsdPerMonth={budget} preview={preview} />}
+        />
       </aside>
     </div>
   );
 }
+
+/** Space kept between the component bar and the design in the first view. */
+const BAR_MARGIN = 12;

@@ -52,7 +52,7 @@ export function chapterThreshold(chapterId: string): number {
 }
 
 /** Every written chapter's levels, in play order. */
-function playOrder(chapters: readonly Chapter[]): string[] {
+export function playOrder(chapters: readonly Chapter[]): string[] {
   return chapters.filter(isWritten).flatMap((chapter) => chapter.levelIds);
 }
 

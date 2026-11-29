@@ -1,7 +1,10 @@
 import { useReactFlow, useStoreApi, type Viewport } from '@xyflow/react';
+
+/** A fitted view never zooms past 1:1, so a small design reads at its true size rather than blown up. */
+const FIT_MAX_ZOOM = 1;
 import { useMemo } from 'react';
 import type { EdgeGeometryRegistry } from './context.ts';
-import { containerToFlow, flowToContainer, type EdgeGeometry } from './geometry.ts';
+import { containerToFlow, flowToContainer, leftAnchoredViewport, type EdgeGeometry } from './geometry.ts';
 import type { Rect, XY } from './types.ts';
 
 export type { Viewport };
@@ -46,8 +49,8 @@ export interface CanvasHandle {
 
   /** Smoothly centres the view on a node, optionally zooming. Resolves when the animation ends. */
   focusNode(id: string, options?: { zoom?: number; durationMs?: number }): Promise<void>;
-  /** Fits every node in view. */
-  fitView(options?: { durationMs?: number; padding?: number }): Promise<void>;
+  /** Fits every node in view, anchored left when the design is narrower than the canvas (`leftAnchoredViewport`). */
+  fitView(options?: { durationMs?: number; padding?: number; insetTop?: number }): Promise<void>;
   /** Smoothly moves to the given pan and zoom. */
   setViewport(viewport: Viewport, options?: { durationMs?: number }): Promise<void>;
 }
@@ -107,7 +110,20 @@ export function useCreateCanvasHandle(registry: EdgeGeometryRegistry): CanvasHan
         });
       },
       async fitView(options = {}) {
-        await flow.fitView({ duration: options.durationMs ?? 300, padding: options.padding ?? 0.2 });
+        const { width, height } = store.getState();
+        const nodes = flow.getNodes();
+        if (nodes.length === 0 || width === 0 || height === 0) return;
+        const next = leftAnchoredViewport(
+          flow.getNodesBounds(nodes),
+          { width, height },
+          {
+            padding: options.padding ?? 0.2,
+            minZoom: store.getState().minZoom,
+            maxZoom: FIT_MAX_ZOOM,
+            insetTop: options.insetTop ?? 0,
+          },
+        );
+        await flow.setViewport(next, { duration: options.durationMs ?? 300 });
       },
       async setViewport(next, options = {}) {
         await flow.setViewport(next, { duration: options.durationMs ?? 300 });

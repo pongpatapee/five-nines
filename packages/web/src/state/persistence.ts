@@ -13,17 +13,22 @@
  *   else.
  * - 4: adds the chapters whose all-hands the player has seen (`seenAllHands`), so each opens once. Older saves load
  *   with none seen: a returning player meets each chapter's all-hands once, and keeps everything else.
+ * - 5: adds the component kinds the player has met (`metComponents`), so each kind's introduction pops up once. An
+ *   older save has met every kind on the palette of each page it has passed, so a returning player is introduced
+ *   only to what is new to them.
  */
-import { DesignSchema, GradeSchema, type Grade } from '@five-nines/sim';
+import { ComponentKindSchema, DesignSchema, GradeSchema, type ComponentKind, type Grade } from '@five-nines/sim';
 import { completeLayout } from '../canvas/layout.ts';
 import type { Draft, XY } from '../canvas/types.ts';
+import { isPassingGrade } from '../format.ts';
+import { metByPassing, type MetComponents } from '../guide/intro.ts';
 import { isBadgeId, type BadgeId, type BadgeRecord, type EarnedBadges } from '../progression/index.ts';
 
 /** The key never changes; the version lives in the data. Bump `SAVE_VERSION` and migrate in `parseSave`. */
 export const STORAGE_KEY = 'five-nines:v1';
 /** Where an unreadable save is copied, once, before the game starts afresh. */
 export const BACKUP_KEY = 'five-nines:unreadable-backup';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export interface SaveData {
   /** Per-level drafts, keyed by level id. */
@@ -40,6 +45,8 @@ export interface SaveData {
   stashedDrafts: Record<string, Draft>;
   /** Chapters whose all-hands the player has seen, by chapter id. */
   seenAllHands: Record<string, true>;
+  /** Component kinds whose introduction the player has met, by kind. */
+  metComponents: Partial<Record<ComponentKind, true>>;
 }
 
 /** A level's napkin-math answer. Kept for the "Napkin Wizard" badge (estimates within 10% on several levels). */
@@ -57,7 +64,7 @@ export interface StorageLike {
 }
 
 export function emptySave(): SaveData {
-  return { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {} };
+  return { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} };
 }
 
 /** `window.localStorage`, or null when it doesn't exist or access throws (e.g. blocked cookies). */
@@ -153,7 +160,23 @@ export function readSave(raw: string | null): ParsedSave {
   if (data.version >= 4 && isRecord(data.seenAllHands)) {
     for (const [chapterId, value] of Object.entries(data.seenAllHands)) if (value === true) save.seenAllHands[chapterId] = true;
   }
+  // Versions 1 to 4 had no introductions: a page passed means its palette's kinds were met there.
+  if (data.version >= 5) {
+    if (isRecord(data.metComponents)) save.metComponents = parseMetComponents(data.metComponents);
+  } else {
+    const passed = Object.entries(save.bestGrades).filter(([, grade]) => isPassingGrade(grade)).map(([levelId]) => levelId);
+    save.metComponents = { ...metByPassing(passed) };
+  }
   return { save, readable: true };
+}
+
+function parseMetComponents(value: Record<string, unknown>): Partial<Record<ComponentKind, true>> {
+  const met: Partial<Record<ComponentKind, true>> = {};
+  for (const [kind, flag] of Object.entries(value)) {
+    const parsed = ComponentKindSchema.safeParse(kind);
+    if (parsed.success && flag === true) met[parsed.data] = true;
+  }
+  return met satisfies MetComponents;
 }
 
 function parseBadges(value: Record<string, unknown>): EarnedBadges {
@@ -183,6 +206,7 @@ export function serializeSave(save: SaveData): string {
     peeked: save.peeked,
     stashedDrafts: save.stashedDrafts,
     seenAllHands: save.seenAllHands,
+    metComponents: save.metComponents,
   });
 }
 

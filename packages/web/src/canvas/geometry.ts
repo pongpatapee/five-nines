@@ -55,3 +55,35 @@ export function flowToContainer(point: XY, viewport: { x: number; y: number; zoo
 export function containerToFlow(point: XY, viewport: { x: number; y: number; zoom: number }): XY {
   return { x: (point.x - viewport.x) / viewport.zoom, y: (point.y - viewport.y) / viewport.zoom };
 }
+
+/**
+ * The viewport that shows a design the way it's built: left to right from the clients. It zooms like a fit view
+ * (`padding` is a share of the canvas on each side, `maxZoom` caps it), centers the design vertically, and anchors it
+ * to the left edge when it's narrower than the canvas, leaving the room to its right for what the player adds next.
+ * A design too wide for the canvas zooms out to fit, still starting from the left. `insetTop` is a band at the top
+ * of the canvas covered by floating controls (the editor's component bar): the design is fitted and centered in the
+ * height below it, so nothing starts out under the bar.
+ */
+export function leftAnchoredViewport(
+  bounds: { x: number; y: number; width: number; height: number },
+  canvas: { width: number; height: number },
+  { padding, minZoom, maxZoom, insetTop = 0 }: { padding: number; minZoom: number; maxZoom: number; insetTop?: number },
+): { x: number; y: number; zoom: number } {
+  const height = Math.max(1, canvas.height - insetTop);
+  const fit = Math.min(
+    canvas.width / Math.max(1, bounds.width * (1 + 2 * padding)),
+    height / Math.max(1, bounds.height * (1 + 2 * padding)),
+  );
+  const zoom = Math.min(maxZoom, Math.max(minZoom, fit));
+  const contentWidth = bounds.width * zoom;
+  const centeredX = (canvas.width - contentWidth) / 2;
+  const leftX = Math.min(centeredX, canvas.width * padding * 0.5 + LEFT_MARGIN_PX);
+  return {
+    x: leftX - bounds.x * zoom,
+    y: insetTop + (height - bounds.height * zoom) / 2 - bounds.y * zoom,
+    zoom,
+  };
+}
+
+/** The least room left of the clients when the design is anchored left: enough to read it as the start of the page. */
+const LEFT_MARGIN_PX = 24;

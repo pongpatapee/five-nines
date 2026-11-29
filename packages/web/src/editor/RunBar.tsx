@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { marks } from '../theme/index.ts';
 
 export interface RunBarProps {
@@ -7,10 +7,12 @@ export interface RunBarProps {
   notice: string | null;
   onRun(): void;
   onReset(): void;
+  /** The cost meter, directly above Run. */
+  meter?: ReactNode;
 }
 
-/** Run (with its blocking reason), the last run's notice, and Reset level behind an inline confirmation. */
-export function RunBar({ blocker, notice, onRun, onReset }: RunBarProps) {
+/** Run (with its blocking reason and the cost meter above it), the last run's notice, and Reset level behind an inline confirmation. */
+export function RunBar({ blocker, notice, onRun, onReset, meter }: RunBarProps) {
   const [confirming, setConfirming] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -39,6 +41,7 @@ export function RunBar({ blocker, notice, onRun, onReset }: RunBarProps) {
           {blocker}
         </div>
       )}
+      {meter}
       <button
         type="button"
         className="btn btn--primary run-bar__run"

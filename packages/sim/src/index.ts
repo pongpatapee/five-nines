@@ -28,6 +28,15 @@ export {
   shardShares,
   ZipfKeys,
 } from './data-model.ts';
+export {
+  allowedTargets,
+  checkConnection,
+  connectionContext,
+  kindRefusal,
+  type ConnectionContext,
+  type ConnectionRefusal,
+  type Endpoint,
+} from './connections.ts';
 export { evaluateDesign, availabilityGrade, type Checks, type Evaluation } from './evaluate.ts';
 export { COMPONENTS_IN_CAMPAIGN, LEVELS, getLevel } from './levels/index.ts';
 export { CHAPTERS, isCapstone, isWritten, type Chapter } from './levels/chapters.ts';

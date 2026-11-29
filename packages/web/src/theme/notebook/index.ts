@@ -8,6 +8,7 @@ import { BudgetMeter } from './BudgetMeter.tsx';
 import { CampaignMap } from './CampaignMap.tsx';
 import { NOTEBOOK_SCRIPT } from './cast.ts';
 import { CastLine } from './Characters.tsx';
+import { BUILD_SCRIPT, COMPONENT_INTRO_SCRIPT, ComponentIntro } from './ComponentIntro.tsx';
 import { ComponentDoodle } from './doodles.tsx';
 import { FIELD_GUIDE_SCRIPT, FieldGuide } from './FieldGuide.tsx';
 import { GradeCard, HintLadderView } from './GradeCard.tsx';
@@ -36,6 +37,7 @@ import './styles/screens.css';
 import './styles/rewards.css';
 import './styles/story.css';
 import './styles/title.css';
+import './styles/intro.css';
 
 export const notebookTheme: Theme = {
   Shell,
@@ -64,6 +66,9 @@ export const notebookTheme: Theme = {
   NumbersBox,
   FieldGuide,
   fieldGuide: FIELD_GUIDE_SCRIPT,
+  ComponentIntro,
+  componentIntro: COMPONENT_INTRO_SCRIPT,
+  build: BUILD_SCRIPT,
   GradeCard,
   HintLadderView,
   CampaignMap,

@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { ConnectTarget } from './connecting.ts';
 import type { EdgeGeometry } from './geometry.ts';
 import type { CanvasHandle } from './handle.ts';
 import type { LiveFrame, NodeMark } from './types.ts';
@@ -16,9 +17,21 @@ export interface CanvasDecorations {
   costs: Readonly<Record<string, number>> | null;
   /** A short line pinned above a node during playback ("Smudge unplugged instance 2"), by node id. */
   notes: Readonly<Record<string, string>>;
+  /** While a connection is being drawn: whether each node would take it, and why not (`classifyTargets`). */
+  connecting: Readonly<Record<string, ConnectTarget>> | null;
+  /** The node the line being drawn is over (at one of its handles), so its reason shows without a hover. */
+  connectingOver: string | null;
 }
 
-export const DecorationsContext = createContext<CanvasDecorations>({ live: null, marks: {}, forecast: null, notes: {}, costs: null });
+export const DecorationsContext = createContext<CanvasDecorations>({
+  live: null,
+  marks: {},
+  forecast: null,
+  notes: {},
+  costs: null,
+  connecting: null,
+  connectingOver: null,
+});
 
 export function useDecorations(): CanvasDecorations {
   return useContext(DecorationsContext);

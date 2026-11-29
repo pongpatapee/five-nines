@@ -35,7 +35,7 @@ function liveUtilization(kind: ComponentKind | 'clients', node: NodeFrame | unde
 
 /** The frame every node shares: handles, header, marks, selection and the failing glow. */
 export function NodeShell({ id, kind, config, copies = 1, costUsdPerMonth, selected, hasTarget = true, children }: NodeShellProps) {
-  const { live, marks, forecast, notes, costs } = useDecorations();
+  const { live, marks, forecast, notes, costs, connecting, connectingOver } = useDecorations();
   // A use-billed part's price depends on the level's traffic: the canvas is given it when it knows the level.
   const cost = costs?.[id] ?? costUsdPerMonth;
   // While building, the dial reads the expected peak; during playback, the busiest machine right now.
@@ -51,15 +51,35 @@ export function NodeShell({ id, kind, config, copies = 1, costUsdPerMonth, selec
   if (selected) classes.push('is-selected');
   if (failing) classes.push('is-failing');
   if (mark) classes.push(`is-mark-${mark}`);
+  // While a line is being drawn: would this node take it? Marked in colour, with a ✓ or ✕ and a border style too.
+  const target = connecting?.[id];
+  if (target) classes.push(`is-connect-${target.state}`);
+  const reasonId = target?.state === 'invalid' ? `connect-reason-${id}` : undefined;
 
   return (
-    <div className={classes.join(' ')} data-node-id={id} data-kind={kind}>
+    <div
+      className={classes.join(' ')}
+      data-node-id={id}
+      data-kind={kind}
+      data-connect-over={target && connectingOver === id ? true : undefined}
+      aria-describedby={reasonId}
+    >
       {stacked === 2 && <div className="design-node__stack-card" data-depth="2" aria-hidden />}
       {stacked >= 1 && <div className="design-node__stack-card" data-depth="1" aria-hidden />}
       {mark === 'focus' && <themeMarks.RootCause />}
       {note && (
         <div className="design-node__note" role="status">
           {note}
+        </div>
+      )}
+      {(target?.state === 'valid' || target?.state === 'invalid') && (
+        <span className="design-node__connect-mark" aria-hidden>
+          {target.state === 'valid' ? '✓' : '✕'}
+        </span>
+      )}
+      {target?.state === 'invalid' && (
+        <div id={reasonId} className="design-node__connect-reason" role="tooltip">
+          {target.reason}
         </div>
       )}
       {hasTarget && <Handle type="target" position={Position.Left} className="design-node__handle" />}

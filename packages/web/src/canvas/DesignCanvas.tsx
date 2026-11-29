@@ -11,8 +11,11 @@ import {
   type NodeChange,
   type OnConnect,
   type OnDelete,
+  useConnection,
+  useNodesInitialized,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { acceptsConnection, classifyTargets, type ConnectionDrag, type ConnectionRule } from './connecting.ts';
 import { CanvasHandleContext, DecorationsContext, EdgeRegistryContext, type EdgeGeometryRegistry } from './context.ts';
 import { FlowEdge } from './FlowEdge.tsx';
 import {
@@ -66,8 +69,15 @@ export interface DesignCanvasProps {
   onSelectionChange?: (selection: CanvasSelection | null) => void;
   /** A node is being dragged. Fires on every move with the (grid-snapped) top-left position; update `draft.layout`. */
   onNodeMove?: (id: string, position: XY) => void;
-  /** The player dragged a new connection from `edge.from`'s right handle to `edge.to`'s left handle. */
+  /** The player dragged a new connection from `edge.from`'s right handle to `edge.to`'s left handle (or back). */
   onConnect?: (edge: Edge) => void;
+  /**
+   * Editable mode: the rule for a new connection, null to accept or the reason to refuse. The canvas asks it both to
+   * accept a drop and, while a line is being drawn, to mark every node green (it would take the line) or red (it
+   * wouldn't, with the reason on hover), so the marks and the drop can't disagree. Without it, only self-loops are
+   * refused and nothing is marked.
+   */
+  connectionRule?: ConnectionRule;
   /** The player pressed Delete/Backspace. Includes edges attached to deleted nodes. Never includes the clients. */
   onDelete?: (request: DeleteRequest) => void;
 
@@ -86,6 +96,13 @@ export interface DesignCanvasProps {
    * covers the canvas (e.g. a modal), since React Flow listens on the whole document.
    */
   deleteKey?: boolean;
+  /**
+   * A band at the top of the canvas, in px, that floating controls cover (the editor's component bar). The first view
+   * fits the design below it.
+   */
+  reserveTop?: number;
+  /** A click on empty canvas, in flow coordinates: where an armed component is placed. */
+  onPaneClick?: (point: XY) => void;
   /** Allow panning and wheel zoom. Default true. Turn off for small embedded previews so the page scrolls. */
   panZoom?: boolean;
   className?: string;
@@ -112,17 +129,30 @@ function DesignCanvasInner({
   onSelectionChange,
   onNodeMove,
   onConnect,
+  connectionRule,
   onDelete,
   overlay,
   children,
   onReady,
   deleteKey = true,
+  reserveTop = 0,
+  onPaneClick,
   panZoom = true,
   className,
 }: DesignCanvasProps) {
   const editable = mode === 'editable';
   const [registry] = useState<EdgeGeometryRegistry>(() => new Map());
   const handle = useCreateCanvasHandle(registry);
+
+  // The first view: once the nodes are measured, the design sits at the left with room to build towards the right,
+  // rather than React Flow's centred fit view. Only once, so the player's own panning is never undone.
+  const nodesInitialized = useNodesInitialized();
+  const framed = useRef(false);
+  useEffect(() => {
+    if (!nodesInitialized || framed.current) return;
+    framed.current = true;
+    void handle.fitView({ durationMs: 0, padding: 0.15, insetTop: reserveTop });
+  }, [nodesInitialized, handle, reserveTop]);
 
   // Selection: controlled when the parent passes `selection`, otherwise tracked here.
   const [ownSelection, setOwnSelection] = useState<CanvasSelection | null>(null);
@@ -208,17 +238,36 @@ function DesignCanvasInner({
   );
 
   const isValidConnection = useCallback<IsValidConnection<DesignFlowEdge>>(
-    (connection) => connection.source !== connection.target,
-    [],
+    (connection) => acceptsConnection(connectionRule, connectionToEdge(connection)),
+    [connectionRule],
+  );
+
+  // While a line is being drawn: what each node would make of it. The selectors return strings, so the canvas
+  // re-renders as a drag starts, ends or reaches a new node, not on every pointer move.
+  const dragKey = useConnection((c) => (c.inProgress ? `${c.fromHandle.type}\u0000${c.fromNode.id}` : null));
+  const dragOver = useConnection((c) => (c.inProgress ? (c.toNode?.id ?? null) : null));
+  const connecting = useMemo(() => {
+    if (!editable || !connectionRule || dragKey === null) return null;
+    const [handle, nodeId] = dragKey.split('\u0000') as [ConnectionDrag['handle'], string];
+    return classifyTargets(nodes.map((node) => node.id), { nodeId, handle }, connectionRule);
+  }, [editable, connectionRule, dragKey, nodes]);
+
+  const handlePaneClick = useCallback(
+    (event: { clientX: number; clientY: number }) => onPaneClick?.(handle.clientToFlow({ x: event.clientX, y: event.clientY })),
+    [onPaneClick, handle],
   );
 
   useEffect(() => {
     onReady?.(handle);
   }, [handle, onReady]);
 
-  const decorations = useMemo(() => ({ live, marks, forecast, notes, costs }), [live, marks, forecast, notes, costs]);
+  const decorations = useMemo(
+    () => ({ live, marks, forecast, notes, costs, connecting, connectingOver: connecting ? dragOver : null }),
+    [live, marks, forecast, notes, costs, connecting, dragOver],
+  );
   const classes = ['design-canvas', `design-canvas--${mode}`];
   if (live) classes.push('design-canvas--live');
+  if (connecting) classes.push('design-canvas--connecting');
   if (className) classes.push(className);
 
   return (
@@ -236,6 +285,7 @@ function DesignCanvasInner({
             onEdgesChange={handleEdgesChange}
             onConnect={handleConnect}
             onDelete={handleDelete}
+            onPaneClick={onPaneClick ? handlePaneClick : undefined}
             isValidConnection={isValidConnection}
             nodesDraggable={editable}
             nodesConnectable={editable}
@@ -254,8 +304,6 @@ function DesignCanvasInner({
             preventScrolling={panZoom}
             minZoom={MIN_ZOOM}
             maxZoom={2}
-            fitView
-            fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
           >
             {/* Graph paper that pans and zooms with the design: a fine grid, and a heavier line every five squares. */}
             <Background id="minor" variant={BackgroundVariant.Lines} gap={GRID_MINOR} lineWidth={1} color="var(--grid-minor)" />

@@ -20,6 +20,7 @@ import {
   metEntries,
   specTable,
 } from '../src/guide/guide.ts';
+import { introDiagram } from '../src/guide/intro.ts';
 import { campaignState } from '../src/screens/campaign.ts';
 import { fieldGuide, FieldGuide } from '../src/theme/index.ts';
 
@@ -102,7 +103,7 @@ describe('the guide, drawn', () => {
     // Every catalog kind, including any no page offers yet: each must have its words ready for its first level.
     return renderToStaticMarkup(
       createElement(FieldGuide, {
-        components: ComponentKindSchema.options.map((kind) => ({ kind, table: specTable(kind) })),
+        components: ComponentKindSchema.options.map((kind) => ({ kind, table: specTable(kind), diagram: introDiagram(kind) })),
         concepts: all.concepts,
         unmet: 0,
         focus,
@@ -123,11 +124,17 @@ describe('the guide, drawn', () => {
     expect(html).toContain('until health checks notice');
   });
 
+  it("embeds each component's introduction card, so the popup and the guide say one thing", () => {
+    const html = render(null);
+    expect(html.match(/class="intro-card" data-variant="guide"/g)).toHaveLength(ComponentKindSchema.options.length);
+    expect(html.match(/class="intro-diagram"/g)).toHaveLength(ComponentKindSchema.options.length);
+  });
+
   it('says how many entries are still to come, without naming them', () => {
     const fresh = met({});
     const html = renderToStaticMarkup(
       createElement(FieldGuide, {
-        components: fresh.components.map((kind) => ({ kind, table: specTable(kind) })),
+        components: fresh.components.map((kind) => ({ kind, table: specTable(kind), diagram: introDiagram(kind) })),
         concepts: fresh.concepts,
         unmet: fresh.unmet,
         focus: null,

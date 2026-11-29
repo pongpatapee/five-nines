@@ -14,5 +14,6 @@ export * from './geometry.ts';
 export * from './layout.ts';
 export * from './draft.ts';
 export * from './flow.ts';
+export * from './connecting.ts';
 export * from './types.ts';
 export { queueFill, utilizationLevel, type UtilizationLevel } from './nodes/live.tsx';

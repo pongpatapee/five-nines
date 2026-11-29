@@ -123,7 +123,7 @@ Renames only. Every number below is the level's JSON. "Fit" flags where the stor
 
 ### Chapter 4: Worldwide (all-hands: Everything Tube is coming)
 
-Built (`docs/design.md`, "Chapter 4"): Around the World (Everything Tube · the trailer, a CDN), Closer to Home (the home feed, three regions behind DNS), Lights Out (launch week, a region goes dark) and the Everything Tube capstone (launch day). The all-hands is one panel: Chad on video being "the new everything", going worldwide, and Bex's map of pins. Still planned as more work: **Double Charge** is an Everything Drop postmortem, **Around the World** is the company going global, and the old URL-shortener capstone's region failure and partition become a callback level, **Everything Links Worldwide** (short links tolerate conflicting writes: the CAP lesson design.md wanted). Capstone: **Everything Tube**.
+Built (`docs/design.md`, "Chapter 4"): Around the World (Everything Tube · the trailer, a CDN), Closer to Home (the home feed, three regions behind DNS), Lights Out (launch week, a region goes dark) and the Everything Tube capstone (launch day). The all-hands is one panel: Chad on video being "the new everything", going worldwide, and Bex's map of pins. Still planned as more work: **Double Charge** is an Everything Drop postmortem, and the old URL-shortener capstone's partition becomes a callback level, **Everything Links Worldwide** (short links tolerate conflicting writes: the CAP lesson design.md wanted). Capstone: **Everything Tube**. Each new component (S3 and CloudFront on page 12, Route 53 on page 13) is met on an index card as its page opens, as in the earlier chapters.
 
 ## 5. Capstone designs
 
@@ -132,8 +132,8 @@ Built (`docs/design.md`, "Chapter 4"): Around the World (Everything Tube · the 
 - One request type per level: the same CPU work, then one read or write (by `readShare`) over one key distribution. Writes follow the reads' skew.
 - Several scripted events can combine in one level (`instanceFailure`, `cacheRestart`, `hotKey`). A cache can front shards. Read-after-write, pinning and staleness work across cache and replicas.
 - **A level has a data tier or payments, never both** (`LevelSchema.superRefine`).
-- S3 (`blobStorage`, on `main`) is priced and drawn, but validation rejects it everywhere; its engine model isn't built.
-- No CDN, no regions, no search index.
+- Regions, Route 53, a region outage, CloudFront and S3 (media only: an S3 bucket serves the CDN or the users, never the app tier) are built for chapter 4. A level with regions has no data tier or payments yet.
+- No search index.
 
 ### Everything Links (Getting Online): built
 

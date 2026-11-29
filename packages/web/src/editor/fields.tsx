@@ -36,11 +36,11 @@ import {
   type QueueSize,
   type RegionId,
 } from '@five-nines/sim';
-import type { ComponentType } from 'react';
+import { useCallback, useRef, type ComponentType } from 'react';
 import type { SpecOf } from '../components/registry.ts';
 import { formatCompact, formatCount, formatDurationShort, formatUsd } from '../format.ts';
 import { HEALTH_CHECK_INTERVALS, MAX_INSTANCES, MIN_INSTANCES } from './config.ts';
-import { SegmentedControl, Stepper, Toggle, type SegmentedOption } from './controls.tsx';
+import { ChoicePreview, SegmentedControl, Stepper, Toggle, type SegmentedOption } from './controls.tsx';
 import { regionNames } from '../theme/index.ts';
 
 export interface FieldsProps<K extends ComponentKind> {
@@ -49,11 +49,40 @@ export interface FieldsProps<K extends ComponentKind> {
   level: Level;
 }
 
-/** The settings for any node, by its kind. */
-export function NodeFields({ spec, onChange, level }: { spec: NodeSpec; onChange(node: NodeSpec): void; level: Level }) {
+export interface NodeFieldsProps {
+  spec: NodeSpec;
+  onChange(node: NodeSpec): void;
+  /** The node a hovered option would make, or null when the hover ends (`ChoicePreview`). */
+  onPreview?: (node: NodeSpec | null) => void;
+  level: Level;
+}
+
+/**
+ * The settings for any node, by its kind. A hovered option previews its choice: the fields make the change as usual,
+ * and while previewing it goes to `onPreview` instead of `onChange`, so a preview is exactly the change a click makes.
+ */
+export function NodeFields({ spec, onChange, onPreview, level }: NodeFieldsProps) {
+  const previewing = useRef(false);
+  const route = (node: NodeSpec) => (previewing.current ? onPreview?.(node) : onChange(node));
+  const preview = useCallback(
+    (choose: (() => void) | null) => {
+      if (!choose) return onPreview?.(null);
+      previewing.current = true;
+      try {
+        choose();
+      } finally {
+        previewing.current = false;
+      }
+    },
+    [onPreview],
+  );
   // TypeScript can't relate `spec.kind` to the matching entry's props; the registry's type guarantees it.
   const Fields = FIELDS[spec.kind] as ComponentType<FieldsProps<ComponentKind>>;
-  return <Fields spec={spec} onChange={onChange} level={level} />;
+  return (
+    <ChoicePreview.Provider value={onPreview ? preview : null}>
+      <Fields spec={spec} onChange={route} level={level} />
+    </ChoicePreview.Provider>
+  );
 }
 
 // ---------------------------------------------------------------------------

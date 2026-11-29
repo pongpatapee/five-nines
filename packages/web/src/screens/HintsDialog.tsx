@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { GuideLink } from '../guide/FieldGuideProvider.tsx';
 import { HintLadderView } from '../theme/index.ts';
-import { useEscape, useRestoreFocus } from './escape.ts';
+import { useBackdropClose, useEscape, useRestoreFocus } from './escape.ts';
 import type { Hints } from './useHints.ts';
 
 export interface HintsDialogProps {
@@ -17,10 +17,11 @@ export function HintsDialog({ hints, solution, onClose }: HintsDialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
   useEscape(onClose);
+  const backdrop = useBackdropClose(onClose);
   useRestoreFocus();
   const { ladder } = hints;
   return (
-    <div className="hints-overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="hints-overlay" {...backdrop}>
       <section className="hints-card" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header className="hints-card__head">
           <h2 id={titleId} ref={titleRef} tabIndex={-1} className="hints-card__title hand">

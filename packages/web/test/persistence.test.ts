@@ -50,6 +50,7 @@ describe('persistence', () => {
       peeked: { '03-pull-the-plug': true as const },
       stashedDrafts: { '03-pull-the-plug': draft },
       seenAllHands: { 'getting-online': true as const },
+      metComponents: { loadBalancer: true as const, database: true as const },
     };
     expect(writeSave(storage, save)).toBe(true);
     expect(storage.data.has(STORAGE_KEY)).toBe(true);
@@ -57,7 +58,7 @@ describe('persistence', () => {
   });
 
   it('starts empty when nothing is stored, storage is missing, or it throws', () => {
-    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {} };
+    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} };
     expect(loadSave(new MemoryStorage())).toEqual(empty);
     expect(loadSave(null)).toEqual(empty);
     expect(loadSave(throwingStorage)).toEqual(empty);
@@ -66,7 +67,7 @@ describe('persistence', () => {
   });
 
   it('ignores malformed JSON and versions it does not know', () => {
-    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {} };
+    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} };
     expect(parseSave('{not json')).toEqual(empty);
     expect(parseSave(JSON.stringify({ version: SAVE_VERSION + 1, drafts: { x: draft } }))).toEqual(empty);
     expect(parseSave(JSON.stringify({ version: 0, drafts: { x: draft } }))).toEqual(empty);
@@ -90,6 +91,8 @@ describe('persistence', () => {
       peeked: {},
       stashedDrafts: {},
       seenAllHands: {},
+      // Page 1 was passed, so its app server was met there.
+      metComponents: { appServer: true },
     });
     // Written back as the current version.
     expect(JSON.parse(serializeSave(parseSave(v1))).version).toBe(SAVE_VERSION);
@@ -114,6 +117,7 @@ describe('persistence', () => {
       peeked: {},
       stashedDrafts: {},
       seenAllHands: {},
+      metComponents: { appServer: true },
     });
     const written = JSON.parse(serializeSave(parseSave(JSON.stringify(v2))));
     expect(written.version).toBe(SAVE_VERSION);
@@ -133,8 +137,70 @@ describe('persistence', () => {
       seenAllHands: { 'getting-online': true },
     };
     const { seenAllHands: _ignored, version: _version, ...kept } = v3;
-    expect(parseSave(JSON.stringify(v3))).toEqual({ ...kept, seenAllHands: {} });
+    expect(parseSave(JSON.stringify(v3))).toEqual({ ...kept, seenAllHands: {}, metComponents: { appServer: true } });
     expect(JSON.parse(serializeSave(parseSave(JSON.stringify(v3)))).version).toBe(SAVE_VERSION);
+  });
+
+  it("migrates a version 4 save: everything kept, and every kind on a passed page's palette met", () => {
+    const v4 = {
+      version: 4,
+      drafts: { '04-read-all-about-it': draft },
+      // Chapter 1 passed; page 4 (the cache) only tried.
+      bestGrades: { '01-hello-traffic': 'mastered', '02-scale-out': 'pass', '03-pull-the-plug': 'star', '11-everything-links': 'pass', '04-read-all-about-it': 'fail' },
+      estimates: {},
+      badges: {},
+      peeked: {},
+      stashedDrafts: {},
+      seenAllHands: { 'getting-online': true, 'growing-pains': true },
+      // A version 4 save never had these; anything here is ignored rather than trusted.
+      metComponents: { shards: true },
+    };
+    const { metComponents: _ignored, version: _version, ...kept } = v4;
+    expect(parseSave(JSON.stringify(v4))).toEqual({ ...kept, metComponents: { appServer: true, loadBalancer: true, database: true } });
+    expect(JSON.parse(serializeSave(parseSave(JSON.stringify(v4)))).version).toBe(SAVE_VERSION);
+    // A fresh version 4 save has met nothing.
+    expect(parseSave(JSON.stringify({ version: 4 })).metComponents).toEqual({});
+  });
+
+  it('walks the whole chain: a version 1 save with chapter 4 played reads as the current version, and round-trips', () => {
+    // A regional design on chapter 4's capstone: DNS in front of a load balancer in each of two regions.
+    const worldwide = {
+      design: {
+        nodes: [
+          { id: 'dns', kind: 'dns' as const, healthCheckIntervalSec: 10 as const, retryOtherRegion: true },
+          { id: 'lb-us', kind: 'loadBalancer' as const, healthCheckIntervalSec: 10, retryOnConnectFailure: true, region: 'us-east-1' as const },
+          { id: 'lb-eu', kind: 'loadBalancer' as const, healthCheckIntervalSec: 10, retryOnConnectFailure: true, region: 'eu-west-1' as const },
+          { id: 'cdn', kind: 'cdn' as const, ttlSec: 3600 },
+          { id: 'bucket', kind: 'blobStorage' as const, region: 'us-east-1' as const },
+        ],
+        edges: [
+          { from: CLIENTS_ID, to: 'dns' },
+          { from: 'dns', to: 'lb-us' },
+          { from: 'dns', to: 'lb-eu' },
+          { from: CLIENTS_ID, to: 'cdn' },
+          { from: 'cdn', to: 'bucket' },
+        ],
+      },
+      layout: { [CLIENTS_ID]: { x: 0, y: 0 }, dns: { x: 1, y: 1 }, 'lb-us': { x: 2, y: 2 }, 'lb-eu': { x: 3, y: 3 }, cdn: { x: 4, y: 4 }, bucket: { x: 5, y: 5 } },
+    };
+    const v1 = { version: 1, drafts: { '15-everything-tube': worldwide }, bestGrades: { '12-around-the-world': 'star', '13-closer-to-home': 'pass', '15-everything-tube': 'fail' }, estimates: {} };
+    const save = parseSave(JSON.stringify(v1));
+    expect(save.drafts['15-everything-tube']).toEqual(worldwide);
+    // Pages 12 and 13 passed: the bucket, the CDN, DNS and the regional app tier were met there.
+    expect(save.metComponents).toEqual({ blobStorage: true, cdn: true, appServer: true, loadBalancer: true, dns: true });
+    const written = JSON.parse(serializeSave(save));
+    expect(written.version).toBe(SAVE_VERSION);
+    expect(SAVE_VERSION).toBe(5);
+    expect(parseSave(JSON.stringify(written))).toEqual(save);
+  });
+
+  it('keeps the kinds met as saved, dropping malformed ones and leaving passed pages alone', () => {
+    const raw = JSON.stringify({
+      version: 5,
+      bestGrades: { '02-scale-out': 'pass' },
+      metComponents: { cache: true, queue: 'yes', shards: false, legendary: true },
+    });
+    expect(parseSave(raw).metComponents).toEqual({ cache: true });
   });
 
   it('keeps the all-hands seen and drops malformed ones', () => {
@@ -164,7 +230,7 @@ describe('persistence', () => {
     const storage = new MemoryStorage();
     const future = JSON.stringify({ version: SAVE_VERSION + 1, bestGrades: { a: 'mastered' } });
     storage.setItem(STORAGE_KEY, future);
-    expect(openSave(storage)).toEqual({ save: { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {} }, writable: true });
+    expect(openSave(storage)).toEqual({ save: { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} }, writable: true });
     expect(storage.getItem(BACKUP_KEY)).toBe(future);
     // The first copy is the one kept.
     storage.setItem(STORAGE_KEY, '{garbage');
@@ -172,7 +238,7 @@ describe('persistence', () => {
     expect(storage.getItem(BACKUP_KEY)).toBe(future);
     // Readable saves are never copied.
     const fresh = new MemoryStorage();
-    fresh.setItem(STORAGE_KEY, serializeSave({ drafts: {}, bestGrades: { a: 'pass' }, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {} }));
+    fresh.setItem(STORAGE_KEY, serializeSave({ drafts: {}, bestGrades: { a: 'pass' }, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} }));
     expect(openSave(fresh).save.bestGrades).toEqual({ a: 'pass' });
     expect(fresh.getItem(BACKUP_KEY)).toBeNull();
   });
@@ -230,6 +296,7 @@ describe('persistence', () => {
       peeked: {},
       stashedDrafts: {},
       seenAllHands: {},
+      metComponents: {},
     });
     const layout = parseSave(raw).drafts.l!.layout;
     expect(layout[CLIENTS_ID]).toEqual({ x: 5, y: 5 });
