@@ -127,7 +127,11 @@ const TEXT: Audit[] = [
   { selector: '.locked-level__concept', on: ['var(--paper)'], colors: ['var(--text-muted)'] },
   { selector: '.map-text--lock-note', on: ['var(--paper)'], scale: MAP_SCALE },
   { selector: '.map-text--peek', on: ['var(--paper)'], scale: MAP_SCALE },
-  { selector: '.map-stop--locked .map-text--title', on: ['var(--paper)'], inheritsSize: '17px', scale: MAP_SCALE },
+  // The map's stops: titles sit on the paper or, on the selected stop, on its highlighter swash; the "next" ribbon is
+  // lettered in paper on red pen.
+  { selector: '.map-text--title', on: ['var(--paper)', 'var(--highlighter)'], colors: ['var(--ink)'], scale: MAP_SCALE },
+  { selector: '.map-stop--locked .map-text--title', on: ['var(--paper)', 'var(--highlighter)'], inheritsSize: '17px', scale: MAP_SCALE },
+  { selector: '.map-text--ribbon', on: ['var(--red-pen)'], scale: MAP_SCALE },
   // Chapter 3: gauges (now with queue wording), the inspector's working and the nodes' live readouts.
   { selector: '.util-gauge__zone-word', on: ['var(--paper)', 'var(--paper-card)'], colors: ZONES },
   { selector: '.util-gauge--mark .util-gauge__value', on: ['var(--paper-card)'], colors: ZONES },

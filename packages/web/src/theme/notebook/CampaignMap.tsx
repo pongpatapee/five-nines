@@ -11,12 +11,15 @@ import { NOTEBOOK_STORY } from './story.ts';
 import {
   CHAPTER_LABELS,
   chapterLabelWidth,
+  DEFAULT_RIBBON,
   FINALE_SLOT,
   LEVEL_SLOTS,
   MAP_SIZE,
   PLANNED_CHAPTER_PAGES,
   TRAIL_SEGMENTS,
   type ChapterWash,
+  type LevelSlot,
+  type RibbonPlace,
   type XYPoint,
 } from './mapLayout.ts';
 
@@ -238,14 +241,15 @@ function LevelStop({
   stopRef(element: SVGGElement | null): void;
   level: Level;
   index: number;
-  at: XYPoint;
+  at: LevelSlot;
   /** The chapter's launch-day level: drawn larger, in a starburst, and marked. */
   capstone: boolean;
   grade: Grade | undefined;
   /** The solution was seen before passing: a pencil note beside the page. */
   peeked: boolean;
+  /** The next page to play: a red bookmark ribbon tucked under the stop's left edge, lettered "next". */
   current: boolean;
-  /** The page shown beside the map: ringed in blue pen, and the stop in the tab order. */
+  /** The page shown beside the map: highlighted, stop and title, and the stop in the tab order. */
   selected: boolean;
   access: LevelAccess;
   levelNumberOf(levelId: string): number;
@@ -259,6 +263,8 @@ function LevelStop({
   const locked = access.kind !== 'open';
   const launch = capstone ? ` ${capitalize(NOTEBOOK_STORY.words.capstone)}: the chapter's capstone.` : '';
   const mark = capstone ? <CapstoneMark at={at} r={r} /> : null;
+  const swash = selected ? <SelectedSwash at={at} r={r} title={level.title} /> : null;
+  const ribbon = current ? <NextRibbon at={at} r={r} place={at.ribbon ?? DEFAULT_RIBBON} /> : null;
   const option = {
     ref: stopRef,
     role: 'option',
@@ -277,8 +283,10 @@ function LevelStop({
         data-grade="locked"
         aria-label={`Page ${index + 1}: ${level.title}. ${level.concept}.${launch}${lockLabel(access, levelNumberOf)}${current ? ' You are here.' : ''}`}
       >
-        <circle className="map-stop__focus" cx={at.x} cy={at.y} r={r + 8} />
+        {swash}
         {mark}
+        <circle className="map-stop__focus" cx={at.x} cy={at.y} r={r + 8} />
+        {ribbon}
         <circle className="map-locked__page" cx={at.x} cy={at.y} r={r} />
         <text x={at.x} y={at.y + 11} textAnchor="middle" className="map-text map-text--locked-number">
           {index + 1}
@@ -287,11 +295,6 @@ function LevelStop({
         <text x={at.x} y={at.y + r + 22} textAnchor="middle" className="map-text map-text--title map-text--locked">
           {level.title}
         </text>
-        {current && (
-          <text x={at.x} y={at.y + r + 42} textAnchor="middle" className="map-text map-text--pen map-text--small">
-            next, once it opens
-          </text>
-        )}
       </g>
     );
   }
@@ -302,26 +305,13 @@ function LevelStop({
       data-grade={grade ?? 'unplayed'}
       aria-label={`Page ${index + 1}: ${level.title}. ${level.concept}.${launch} ${status}, ${nines} of ${MAX_NINES_PER_LEVEL} nines.${peeked ? ` ${capitalize(NOTEBOOK_SCRIPT.giveUp.peekedNote)}.` : ''}${current ? ' You are here.' : ''}`}
     >
-      {current && (
-        <path
-          d={`M${at.x - 42},${at.y - 30} C${at.x - 28},${at.y - 52} ${at.x + 26},${at.y - 56} ${at.x + 42},${at.y - 34} C${at.x + 58},${at.y - 12} ${at.x + 50},${at.y + 34} ${at.x + 18},${at.y + 42} C${at.x - 16},${at.y + 50} ${at.x - 50},${at.y + 34} ${at.x - 52},${at.y + 8} C${at.x - 54},${at.y - 8} ${at.x - 50},${at.y - 20} ${at.x - 42},${at.y - 30} Z`}
-          style={{ fill: 'var(--highlighter)', opacity: 0.85 }}
-        />
-      )}
-      <circle className="map-stop__focus" cx={at.x} cy={at.y} r={r + 8} />
+      {swash}
       {mark}
+      <circle className="map-stop__focus" cx={at.x} cy={at.y} r={r + 8} />
+      {ribbon}
       <g filter="url(#nb-wobble)">
         <circle className="map-stop__disc" cx={at.x} cy={at.y} r={r} />
       </g>
-      {current && (
-        <path
-          className="ink-draw map-stop__pen"
-          pathLength={1}
-          d={`M${at.x},${at.y - r - 12} C${at.x + 30},${at.y - r - 14} ${at.x + r + 13},${at.y - 24} ${at.x + r + 13},${at.y} C${at.x + r + 12},${at.y + 26} ${at.x + 24},${at.y + r + 12} ${at.x - 2},${at.y + r + 12} C${at.x - 30},${at.y + r + 12} ${at.x - r - 13},${at.y + 24} ${at.x - r - 12},${at.y - 2} C${at.x - r - 11},${at.y - 26} ${at.x - 24},${at.y - r - 9} ${at.x + 4},${at.y - r - 9}`}
-          style={paint(null, 'var(--red-pen)', 3)}
-          strokeLinecap="round"
-        />
-      )}
       <text x={at.x} y={at.y + 11} textAnchor="middle" className="map-text map-text--number">
         {index + 1}
       </text>
@@ -331,19 +321,52 @@ function LevelStop({
       <NinesDots filled={nines} total={MAX_NINES_PER_LEVEL} size="sm" x={at.x - 47} y={at.y + r + 32} />
       <GradeMark grade={grade} at={at} />
       {peeked && <PeekMark at={at} r={r} />}
-      {current && (
-        <g className="map-stop__here">
-          <path
-            d={`M${at.x - 2},${at.y + r + 82} C${at.x - 4},${at.y + r + 72} ${at.x + 1},${at.y + r + 64} ${at.x},${at.y + r + 56} M${at.x - 7},${at.y + r + 63} L${at.x},${at.y + r + 55} L${at.x + 6},${at.y + r + 63}`}
-            style={paint(null, 'var(--red-pen)', 2.6)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <text x={at.x} y={at.y + r + 104} textAnchor="middle" className="map-text map-text--pen">
-            you are here
-          </text>
-        </g>
-      )}
+    </g>
+  );
+}
+
+/**
+ * The selected page: one highlighter swash behind its stop and title, as if the player had highlighted the line they
+ * are reading. Sized from the title's length (the map's 17-unit titles run about 8.3 units a letter). Decorative: the
+ * listbox's `aria-selected` says it.
+ */
+function SelectedSwash({ at, r, title }: { at: XYPoint; r: number; title: string }) {
+  const half = Math.max(r + 10, (8.4 * title.length + 4) / 2 + 10);
+  const [left, right] = [at.x - half, at.x + half];
+  const [top, bottom] = [at.y - r - 9, at.y + r + 31];
+  const middle = (top + bottom) / 2;
+  return (
+    <path
+      aria-hidden
+      className="map-stop__swash"
+      d={`M${left + 6},${top + 3} L${right + 2},${top} Q${right + 6},${middle - 4} ${right - 4},${bottom - 2} L${left - 2},${bottom + 1} Q${left - 6},${middle + 4} ${left + 6},${top + 3} Z`}
+    />
+  );
+}
+
+/**
+ * The next page to play: a short red bookmark ribbon tucked under the stop's edge, lettered "next" and tilted up, away
+ * from the row below. Its place (left or right edge, and how high) is the slot's (`mapLayout.ts`), chosen clear of
+ * every other mark. Drawn before the disc, so the disc covers its tucked end. Decorative: the stop's label says
+ * "You are here".
+ */
+function NextRibbon({ at, r, place }: { at: XYPoint; r: number; place: RibbonPlace }) {
+  const out = place.side === 'left' ? -1 : 1;
+  const y = at.y - place.lift;
+  const edge = at.x + out * Math.sqrt(r * r - place.lift * place.lift);
+  const tuck = edge - out * 10;
+  const end = edge + out * 42;
+  const notch = end - out * 8;
+  return (
+    <g aria-hidden className="map-stop__ribbon" transform={`rotate(${-out * place.tilt} ${edge} ${y})`}>
+      <path
+        d={`M${tuck},${y - 11} L${end},${y - 11} L${notch},${y} L${end},${y + 11} L${tuck},${y + 11} Z`}
+        className="map-stop__ribbon-band"
+        strokeLinejoin="round"
+      />
+      <text x={(notch + edge) / 2} y={y + 6} textAnchor="middle" className="map-text map-text--ribbon">
+        next
+      </text>
     </g>
   );
 }

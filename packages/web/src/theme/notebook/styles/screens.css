@@ -338,9 +338,44 @@
   outline: none;
 }
 
-/* The page shown in the card beside the map: ringed in blue pen. With the keyboard's focus, the ring is dashed. */
-.map-stop[aria-selected='true'] .map-stop__focus {
-  stroke: var(--blue-pen);
+/*
+ * The page shown in the card beside the map: one highlighter swash behind its stop and title, swiped on left to right.
+ * The next page to play wears a red bookmark ribbon instead, so the two marks combine on one stop without stacking
+ * rings. The keyboard's focus is the only ring: dashed blue pen.
+ */
+.map-stop__swash {
+  fill: var(--highlighter);
+  opacity: 0.75;
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: map-swash var(--duration) var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-stop__swash {
+    animation: none;
+  }
+}
+
+@keyframes map-swash {
+  from {
+    transform: scaleX(0.15);
+    opacity: 0;
+  }
+}
+
+.map-stop__ribbon-band {
+  fill: var(--red-pen);
+  stroke: var(--red-pen-text);
+  stroke-width: 1.2;
+}
+
+.map-text--ribbon {
+  fill: var(--paper);
+  font-family: var(--font-hand);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
 }
 
 .map-stop__disc {

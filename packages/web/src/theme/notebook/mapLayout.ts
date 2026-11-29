@@ -25,14 +25,36 @@ export function chapterLabelWidth(title: string): number {
   return 84 + title.length * 13;
 }
 
+/**
+ * Where the "next" ribbon is tucked under a stop: on its left or right edge, raised `lift` units above its middle, its
+ * free end tipped up by `tilt` degrees.
+ * Most stops take the default, the left edge at the middle, clear of every other mark (grade and padlock above right,
+ * peek note above left, "launch day" above, title and nines below). A stop whose neighbour's title, nines or grade
+ * would meet it there says where instead. Checked by measuring bounding boxes in the browser, for every stop as the
+ * current one (docs/design.md).
+ */
+export interface RibbonPlace {
+  side: 'left' | 'right';
+  lift: number;
+  /** Degrees its free end is tipped up. */
+  tilt: number;
+}
+
+export const DEFAULT_RIBBON: RibbonPlace = { side: 'left', lift: 0, tilt: 8 };
+
+/** A level's place on the map, and where its "next" ribbon goes when it isn't the default. */
+export interface LevelSlot extends XYPoint {
+  ribbon?: RibbonPlace;
+}
+
 /** Where each real level sits, in play order. A chapter's capstone (its last stop) is drawn larger. */
-export const LEVEL_SLOTS: readonly XYPoint[] = [
+export const LEVEL_SLOTS: readonly LevelSlot[] = [
   { x: 80, y: 160 },
   { x: 220, y: 110 },
   { x: 360, y: 175 },
   { x: 510, y: 130 },
   { x: 665, y: 180 },
-  { x: 805, y: 225 },
+  { x: 805, y: 225, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // Read All About It's title is on its left
   { x: 770, y: 410 },
   { x: 610, y: 360 },
   { x: 450, y: 420 },
@@ -40,8 +62,8 @@ export const LEVEL_SLOTS: readonly XYPoint[] = [
   { x: 120, y: 430 },
   { x: 250, y: 585 },
   { x: 425, y: 620 },
-  { x: 545, y: 565 },
-  { x: 660, y: 618 },
+  { x: 545, y: 565, ribbon: { side: 'left', lift: 4, tilt: 0 } }, // level, between its own peek note and page 13's grade
+  { x: 660, y: 618, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // Lights Out's title and nines are on its left
 ];
 
 /** `TRAIL_SEGMENTS[i]` runs from level slot i to slot i + 1; the last one continues to the finale. */
