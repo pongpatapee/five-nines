@@ -6,7 +6,11 @@ import { validateDesign, type DesignIssue } from './validate.ts';
 
 export interface Checks {
   availability: { value: number; required: number; ok: boolean };
-  latency: { p99Ms: number | null; requiredMs: number; ok: boolean };
+  /**
+   * The p99 against its limit. With request classes that have a limit of their own, the worst of them and the pool of
+   * the rest, by how far over (or under) its limit it is; `classId` names the class when it is one.
+   */
+  latency: { p99Ms: number | null; requiredMs: number; ok: boolean; classId?: string };
   budget: { costUsdPerMonth: number; budgetUsdPerMonth: number; ok: boolean };
 }
 
@@ -41,7 +45,7 @@ export function evaluateDesign(level: Level, design: Design): Evaluation {
       required: AVAILABILITY_TIERS.pass,
       ok: simulation.availability >= AVAILABILITY_TIERS.pass,
     },
-    latency: { p99Ms, requiredMs: level.requirements.p99Ms, ok: p99Ms !== null && p99Ms <= level.requirements.p99Ms },
+    latency: latencyCheck(level, simulation),
     budget: {
       costUsdPerMonth: cost,
       budgetUsdPerMonth: level.requirements.budgetUsdPerMonth,
@@ -59,6 +63,26 @@ export function evaluateDesign(level: Level, design: Design): Evaluation {
     warnings: issues,
     simulation,
   };
+}
+
+/**
+ * The latency check: the pooled p99 against the level's limit, and each counted class with a limit of its own against
+ * that. The reading is the one closest to failing (or furthest past it). No successful request fails it.
+ */
+function latencyCheck(level: Level, simulation: SimulationResult): Checks['latency'] {
+  const pooled = { p99Ms: simulation.latency.p99Ms, requiredMs: level.requirements.p99Ms };
+  const own = (level.workload.classes ?? []).filter((c) => !c.bestEffort && c.p99Ms !== undefined);
+  const readings: { p99Ms: number | null; requiredMs: number; classId?: string }[] = own.map((c) => ({
+    p99Ms: simulation.latency.p99MsByClass[c.id] ?? null,
+    requiredMs: c.p99Ms!,
+    classId: c.id,
+  }));
+  // The pool is empty when every counted class has its own limit.
+  const poolEmpty = level.workload.classes !== undefined && level.workload.classes.every((c) => c.bestEffort || c.p99Ms !== undefined);
+  if (!poolEmpty) readings.unshift(pooled);
+  const ratio = (reading: { p99Ms: number | null; requiredMs: number }) => (reading.p99Ms === null ? Infinity : reading.p99Ms / reading.requiredMs);
+  const worst = readings.reduce((a, b) => (ratio(b) > ratio(a) ? b : a));
+  return { ...worst, ok: worst.p99Ms !== null && worst.p99Ms <= worst.requiredMs };
 }
 
 export function availabilityGrade(availability: number): Grade {

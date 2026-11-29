@@ -18,6 +18,7 @@ import { interpolate } from './math.ts';
 import { popularity, type Popularity } from './numbers.ts';
 import { COMFORTABLE_UTILIZATION, HOT_UTILIZATION, peakLoad, peakRps } from './peak-load.ts';
 import type { ComponentKind, Design, Estimate, Level } from './schema.ts';
+import { requestCpuMs, serviceCallRates, serviceModel } from './services.ts';
 import { byDistance, dynamicShare, edgeMissMs, homeRegion, mediaShare, userAreas } from './world.ts';
 
 /** An estimate within this share of the answer, either side, earns the bonus mark. */
@@ -146,6 +147,17 @@ export type EstimateWorking =
       result: number;
     }
   | {
+      quantity: 'serviceVcpusAtPeak';
+      service: string;
+      /** The service as the player reads it ("search"). */
+      label: string;
+      peakRps: number;
+      /** Calls it gets per request, over the classes: each class's share × the calls on its way there. */
+      callsPerRequest: number;
+      cpuMs: number;
+      result: number;
+    }
+  | {
       quantity: 'vcpusForSurvivor';
       /** All requests at the peak, and the share that is media (not served by the app tier). */
       peakRps: number;
@@ -165,7 +177,8 @@ export function estimateWorking(level: Level): EstimateWorking | null {
 
 export function workEstimate(level: Level, estimate: Estimate): EstimateWorking {
   const peak = peakRps(level);
-  const { cpuMsPerRequest, data } = level.workload;
+  const { data } = level.workload;
+  const cpuMsPerRequest = requestCpuMs(level);
   const readShare = data?.readShare ?? 0;
   switch (estimate.quantity) {
     case 'busyVcpusAtPeak':
@@ -325,6 +338,21 @@ export function workEstimate(level: Level, estimate: Estimate): EstimateWorking 
         result: (rps * busiest.share * cpuMsPerRequest) / 1000,
       };
     }
+    case 'serviceVcpusAtPeak': {
+      const model = serviceModel(level)!;
+      const service = model.services.get(estimate.service)!;
+      const rps = peak * dynamicShare(level);
+      const callsPerRequestOf = (serviceCallRates(model, 1).get(service.id) ?? 0);
+      return {
+        quantity: estimate.quantity,
+        service: service.id,
+        label: service.label,
+        peakRps: rps,
+        callsPerRequest: callsPerRequestOf,
+        cpuMs: service.cpuMs,
+        result: (rps * callsPerRequestOf * service.cpuMs) / 1000,
+      };
+    }
     case 'vcpusForSurvivor': {
       const areas = userAreas(level);
       const dark = areas.reduce((a, b) => (b.share > a.share ? b : a));
@@ -443,6 +471,8 @@ export type NapkinStep =
   | { kind: 'farMissShare'; allowance: number; farShare: number; result: number }
   /** Everything else must be a hit: the edge hit rate, in percent. */
   | { kind: 'edgeHitRate'; missShare: number; result: number }
+  /** Each request reaches a service a number of times, over the classes: the calls a second it gets. */
+  | { kind: 'serviceCalls'; service: string; label: string; rps: number; callsPerRequest: number; result: number }
   /** Media never reaches the app servers: the rest is the dynamic requests. */
   | { kind: 'dynamicTraffic'; rps: number; mediaShare: number; result: number }
   /** When the busiest region goes dark, its users join the nearest other region's own. */
@@ -895,6 +925,33 @@ export function solveEstimate(level: Level, estimate: Estimate): NapkinSolution 
     }
     case 'vcpusForSurvivor':
       return survivorSolution(working, peak);
+    case 'serviceVcpusAtPeak': {
+      const callRps = working.peakRps * working.callsPerRequest;
+      const cpuMsPerSec = callRps * working.cpuMs;
+      return {
+        working,
+        givens: [count(working.peakRps), { value: working.callsPerRequest, unit: 'count' }, { value: working.cpuMs, unit: 'ms' }],
+        steps: [
+          peak,
+          {
+            kind: 'serviceCalls',
+            service: working.service,
+            label: working.label,
+            rps: working.peakRps,
+            callsPerRequest: working.callsPerRequest,
+            result: callRps,
+          },
+          { kind: 'cpuWork', rps: callRps, cpuMsPerRequest: working.cpuMs, result: cpuMsPerSec },
+          { kind: 'vcpusBusy', cpuMsPerSec, result: working.result },
+        ],
+        takeaway: {
+          kind: 'vcpuHeadroom',
+          vcpus: working.result,
+          atHot: working.result / HOT_UTILIZATION,
+          atComfortable: working.result / COMFORTABLE_UTILIZATION,
+        },
+      };
+    }
   }
 }
 

@@ -98,7 +98,7 @@ export function levelNumbers(level: Level): LevelNumbers {
   return {
     unit: workload.payments ? 'orders' : 'requests',
     traffic: trafficShape(workload.traffic),
-    cpuMsPerRequest: workload.cpuMsPerRequest,
+    cpuMsPerRequest: workload.cpuMsPerRequest ?? 0,
     timeoutMs: workload.timeoutMs,
     data: data
       ? {

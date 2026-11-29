@@ -3,6 +3,7 @@ import { connectionContext, kindRefusal, PAYMENT_KINDS, type Endpoint } from './
 import { topologicalOrder } from './graph.ts';
 import { MEDIA_ENTRY_KINDS, regionOf } from './world.ts';
 import type { Design, Edge, Level, NodeSpec } from './schema.ts';
+import { checkServiceDesign, checkServiceSettingsOutside } from './validate-services.ts';
 
 export type IssueCode =
   | 'duplicate_id'
@@ -35,7 +36,15 @@ export type IssueCode =
   | 'region_not_offered'
   | 'region_mismatch'
   | 'duplicate_region'
-  | 'unreachable';
+  | 'unreachable'
+  | 'service_not_allowed'
+  | 'needs_service'
+  | 'unknown_service'
+  | 'monolith_not_allowed'
+  | 'mixed_services'
+  | 'route_missing'
+  | 'duplicate_route'
+  | 'needs_queue';
 
 export interface DesignIssue {
   /** Errors block the simulation; warnings don't. */
@@ -187,7 +196,7 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
         }
         const seenRegions = new Map<string, string>();
         for (const target of targets) {
-          if (target.kind !== 'loadBalancer' && target.kind !== 'appServer') continue;
+          if (target.kind !== 'loadBalancer' && target.kind !== 'appServer' && target.kind !== 'apiGateway') continue;
           const region = regionOf(target, level)!;
           const other = seenRegions.get(region);
           if (other !== undefined) {
@@ -242,7 +251,7 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
         break;
       }
       case 'queue': {
-        if (!targets.some((target) => target.kind === 'paymentProvider')) {
+        if (!context.services && !targets.some((target) => target.kind === 'paymentProvider')) {
           report('error', 'needs_provider', `${node.id}'s workers have nowhere to charge the orders. Connect it to the payment provider.`, node.id);
         }
         break;
@@ -263,6 +272,9 @@ export function validateDesign(design: Design, level: Level): DesignIssue[] {
       }
     }
   }
+
+  if (context.services) checkServiceDesign(design, level, byId, edges, report);
+  else checkServiceSettingsOutside(design, report);
 
   const starts = [
     ...(entries.length === 1 ? [entries[0]!.to] : []),

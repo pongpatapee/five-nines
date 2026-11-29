@@ -25,14 +25,28 @@ export interface ConnectionContext {
   dynamic: boolean;
   /** Some requests fetch media: the clients send them to a CDN or straight to the bucket. */
   media: boolean;
+  /**
+   * The level has services: an API gateway can route to them. Some call others (`calls`: app servers call a load
+   * balancer or app server running the callee), through a queue (`asyncCalls`), or one is cacheable (`cacheable`: the
+   * caller can put a cache in front of it).
+   */
+  services: boolean;
+  calls: boolean;
+  asyncCalls: boolean;
+  cacheable: boolean;
 }
 
 export function connectionContext(level: Pick<Level, 'workload'>): ConnectionContext {
+  const services = level.workload.services;
   return {
     data: level.workload.data !== undefined,
     payments: level.workload.payments !== undefined,
     dynamic: dynamicShare(level) > 0,
     media: level.workload.media !== undefined,
+    services: services !== undefined,
+    calls: services?.some((service) => service.calls.some((call) => !call.async)) ?? false,
+    asyncCalls: services?.some((service) => service.calls.some((call) => call.async)) ?? false,
+    cacheable: services?.some((service) => service.cacheable !== undefined) ?? false,
   };
 }
 
@@ -47,20 +61,30 @@ export function allowedTargets(from: Endpoint, context: ConnectionContext): read
     case 'clients':
       return [
         ...(context.dynamic ? DYNAMIC_ENTRY_KINDS : []),
+        ...(context.dynamic && context.services ? (['apiGateway'] as const) : []),
         ...(context.media ? MEDIA_ENTRY_KINDS : []),
       ];
     case 'loadBalancer':
       return ['appServer'];
     case 'dns':
+      return ['loadBalancer', 'appServer', ...(context.services ? (['apiGateway'] as const) : [])];
+    case 'apiGateway':
       return ['loadBalancer', 'appServer'];
     case 'cdn':
       return ['blobStorage'];
     case 'appServer':
-      return [...(context.data ? DATA_KINDS : []), ...(context.payments ? PAYMENT_KINDS : [])];
+      return [
+        ...(context.data ? DATA_KINDS : []),
+        ...(context.payments ? PAYMENT_KINDS : []),
+        ...(context.calls ? (['loadBalancer', 'appServer'] as const) : []),
+        ...(context.asyncCalls ? (['queue'] as const) : []),
+        ...(context.cacheable ? (['cache'] as const) : []),
+      ];
     case 'database':
       return ['readReplicas'];
     case 'queue':
-      return ['paymentProvider'];
+      // In a level with services, the queue's own workers run the job: it sends nothing on.
+      return context.services ? [] : ['paymentProvider'];
     case 'cache':
     case 'readReplicas':
     case 'shards':
@@ -104,12 +128,28 @@ export function kindRefusal(from: End, to: End, context: ConnectionContext): Con
         message: `The clients can't talk to ${target} directly. Requests go to an app server (or a load balancer) first.`,
       };
     case 'dns':
-      return { code: 'invalid_target', message: `${from.id} sends users to a region's load balancer or app server, not to ${target}.` };
+      return {
+        code: 'invalid_target',
+        message: `${from.id} sends users to a region's ${context.services ? 'API gateway, ' : ''}load balancer or app server, not to ${target}.`,
+      };
+    case 'apiGateway':
+      return { code: 'invalid_target', message: `${from.id} routes each request to the load balancer or app server running its service, not to ${target}.` };
     case 'cdn':
       return { code: 'invalid_target', message: `${from.id} fetches its misses from a bucket, not from ${target}.` };
     case 'loadBalancer':
       return { code: 'invalid_target', message: `${from.id} can only balance traffic across app servers, not ${target}.` };
     case 'appServer':
+      if (context.services) {
+        const can = [
+          context.calls ? 'the load balancer or app server running a service it calls' : null,
+          context.asyncCalls ? 'a queue' : null,
+          context.cacheable ? 'a cache' : null,
+        ].filter((part) => part !== null);
+        if (can.length === 0) {
+          return { code: 'unexpected_outgoing', message: `${from.id} can't forward traffic: no service here calls another.` };
+        }
+        return { code: 'invalid_target', message: `${from.id} can only call ${can.join(', or ')}, not ${target}.` };
+      }
       if (context.data) {
         return {
           code: 'invalid_target',
@@ -129,6 +169,9 @@ export function kindRefusal(from: End, to: End, context: ConnectionContext): Con
     case 'database':
       return { code: 'invalid_target', message: `${from.id} can only copy its data to read replicas, not to ${target}.` };
     case 'queue':
+      if (context.services) {
+        return { code: 'unexpected_outgoing', message: `${from.id}'s own workers run each job; it sends nothing on.` };
+      }
       return {
         code: 'invalid_target',
         message: `${from.id}'s workers can only send orders to the payment provider, not to ${target}.`,
@@ -136,7 +179,9 @@ export function kindRefusal(from: End, to: End, context: ConnectionContext): Con
     case 'cache':
       return {
         code: 'unexpected_outgoing',
-        message: `${from.id} can't send traffic on. On a cache miss, the app server reads the database itself: connect the app server to the database too.`,
+        message: context.services
+          ? `${from.id} can't send traffic on. On a miss, the app server calls the service itself: connect it to that service too.`
+          : `${from.id} can't send traffic on. On a cache miss, the app server reads the database itself: connect the app server to the database too.`,
       };
     case 'readReplicas':
       return { code: 'unexpected_outgoing', message: `${from.id} only answers reads; it can't send traffic on.` };

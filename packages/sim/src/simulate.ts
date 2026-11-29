@@ -35,6 +35,8 @@ import {
 import { DataTier, type DataTierSummary } from './data-tier.ts';
 import { MediaTier, type MediaSummary } from './media.ts';
 import { PaymentTier, type PaymentSummary } from './payments.ts';
+import { ServiceTier, type ServiceEntry, type ServiceSummary } from './service-tier.ts';
+import { requestCpuMs, serviceModel } from './services.ts';
 import { buildGraph, edgeKey, type Graph } from './graph.ts';
 import { createRng, interpolate, pick, sampleExponential, WeightedSamples, type Rng } from './math.ts';
 import { DOWN_TICK, newStation, probeWait, stepStation, type StationState, type StationTick } from './queue.ts';
@@ -65,7 +67,13 @@ export type FailureReason =
   /** The request reached a region that had gone dark (a region outage), and nothing retried it elsewhere. */
   | 'region_down'
   /** Blob storage refused a GET over its per-prefix limit. */
-  | 'throttled';
+  | 'throttled'
+  /** An app server had no slot free for another request in flight: its slots were held by calls waiting on others. */
+  | 'saturated'
+  /** A service returned an error (its own bug or flakiness), and nothing retried it. */
+  | 'service_error'
+  /** A caller gave up on a call to another service at its call timeout. */
+  | 'call_timeout';
 
 export interface FailureCause {
   nodeId: string;
@@ -95,7 +103,9 @@ export interface SimEvent {
     | 'queueFull'
     /** A region went dark (a scripted event), or came back. */
     | 'regionDown'
-    | 'regionRestored';
+    | 'regionRestored'
+    /** A request class's traffic surged (a scripted event). */
+    | 'surgeStarted';
   /** The node concerned. Empty for events that concern the whole data set (hot keys) or a whole region. */
   nodeId: string;
   /** The region concerned, for region events and for DNS rotation changes. */
@@ -106,7 +116,7 @@ export interface SimEvent {
   balancerId?: string;
   /** The shard key whose value turned hot, for hot key events. */
   shardKey?: string;
-  /** What turned hot, as the level words it ("a celebrity's post"), for hot key events. */
+  /** What turned hot, surged or crashed it, as the level words it ("a celebrity's post"), for scripted events. */
   label?: string;
   message: string;
 }
@@ -158,6 +168,11 @@ export interface NodeFrame {
   dark?: boolean;
   /** DNS routing: the targets in its rotation now. */
   inDnsRotation?: number;
+  /** App servers in a level with services: requests in flight on the busiest instance, and its slots. */
+  inFlight?: number;
+  inFlightLimit?: number;
+  /** API gateways: requests per second refused by a per-class rate limit. */
+  rateLimitedRps?: number;
 }
 
 /** Traffic along one connection. */
@@ -183,12 +198,17 @@ export interface SimulationResult {
   totalRequests: number;
   failedRequests: number;
   availability: number;
-  /** Latency of successful requests. Null if none succeeded. */
+  /**
+   * Latency of successful requests. Null if none succeeded. With services, p50 and p99 pool the counted classes
+   * without a latency limit of their own; every counted class also has its own p99.
+   */
   latency: {
     p50Ms: number | null;
     p99Ms: number | null;
     /** In a level with regions: p99 of each area's users' successful requests. */
     p99MsByArea: Partial<Record<RegionId, number | null>>;
+    /** In a level with services: p99 of each counted request class's successful requests. */
+    p99MsByClass: Record<string, number | null>;
   };
   /**
    * The root cause first: the cause that failed the most requests up to the end of the second in which the error
@@ -209,6 +229,8 @@ export interface SimulationResult {
   payments: PaymentSummary;
   /** Run-wide numbers for CDNs. Empty in levels without media. */
   media: MediaSummary;
+  /** Run-wide numbers per request class, cache and queue. Empty in levels without services. */
+  services: ServiceSummary;
 }
 
 /** Runs a validated design against a level. Deterministic: the same inputs always give the same result. */
@@ -284,6 +306,9 @@ class Simulation {
   private readonly data: DataTier | null;
   private readonly payments: PaymentTier | null;
   private readonly media: MediaTier | null;
+  /** The app tier of a level with services, in place of `flow`'s single service. */
+  private readonly services: ServiceTier | null;
+  private readonly classSamples: WeightedSamples[] = [];
   /** This tick's traffic on each edge, keyed by `edgeKey`. */
   private readonly edgeFlows = new Map<string, EdgeFrame>();
 
@@ -316,7 +341,7 @@ class Simulation {
     this.level = level;
     this.graph = buildGraph(design);
     this.rng = createRng(level.seed);
-    this.serviceMeanSec = level.workload.cpuMsPerRequest / 1000;
+    this.serviceMeanSec = requestCpuMs(level) / 1000;
     this.timeoutSec = level.workload.timeoutMs / 1000;
     this.events = [...level.events].sort((a, b) => a.atSec - b.atSec);
 
@@ -365,6 +390,19 @@ class Simulation {
         ? new MediaTier(level, media, this.graph, { fail: (nodeId, reason, requests, atSec) => this.fail(nodeId, reason, requests, atSec) })
         : null;
 
+    const model = serviceModel(level);
+    this.services = model
+      ? new ServiceTier(level, model, this.graph, {
+          instances: this.instances,
+          rotation: (balancerId) => this.targets.get(balancerId)!.filter((target) => target.inRotation),
+          isUp: (target) => this.isUp(target),
+          isDark: (nodeId) => this.isDark(nodeId),
+          fail: (nodeId, reason, requests, atSec) => this.fail(nodeId, reason, requests, atSec),
+          log: (event) => this.log.push(event),
+        })
+      : null;
+    for (const _ of model?.classes ?? []) this.classSamples.push(new WeightedSamples());
+
     this.areas = userAreas(level);
     for (const area of this.areas) this.areaSamples.set(area.near, new WeightedSamples());
     for (const node of this.graph.nodes.values()) this.regions.set(node.id, regionOf(node, level));
@@ -394,10 +432,11 @@ class Simulation {
         this.recordSecond(Math.floor(tick / ticksPerSecond));
       }
     }
-    if (this.payments) {
-      // Whatever is still queued is judged by when it would be charged; it belongs to the run's last second.
+    for (const tier of [this.payments, this.services]) {
+      if (!tier) continue;
+      // Whatever is still queued is judged by when it would be done; it belongs to the run's last second.
       const before = this.failedRequests;
-      this.payments.finish(this.level.durationSec);
+      tier.finish(this.level.durationSec);
       const last = this.timeline[this.timeline.length - 1];
       if (last) {
         last.failedRps += this.failedRequests - before;
@@ -427,6 +466,9 @@ class Simulation {
         p50Ms: this.samples.quantile(0.5),
         p99Ms: this.samples.quantile(0.99),
         p99MsByArea: Object.fromEntries([...this.areaSamples].map(([area, samples]) => [area, samples.quantile(0.99)])),
+        p99MsByClass: Object.fromEntries(
+          (this.level.workload.classes ?? []).flatMap((c, index) => (c.bestEffort ? [] : [[c.id, this.classSamples[index]!.quantile(0.99)]])),
+        ),
       },
       causes,
       errorBudgetExhaustedAtSec,
@@ -435,6 +477,7 @@ class Simulation {
       dataTier: this.data?.summary() ?? { cacheHitRate: {}, peakReplicationLagSec: {} },
       payments: this.payments?.summary() ?? { peakQueueDepth: {}, peakQueueWaitSec: {} },
       media: this.media?.summary() ?? { cdnHitRate: {}, edgeHitRate: {} },
+      services: this.services?.summary() ?? { classes: {}, cacheHitRate: {}, peakQueueDepth: {}, peakQueueWaitSec: {} },
     };
   }
 
@@ -444,12 +487,15 @@ class Simulation {
     this.runHealthChecks(tick, atSec);
 
     const offeredRps = interpolate(this.level.workload.traffic, atSec + TICK_SEC / 2);
-    const requests = offeredRps * TICK_SEC;
+    const mediaRps = offeredRps * this.mediaShare;
+    // With services, each class has its own rate (surges), and best-effort classes don't count.
+    const classRates = this.services?.classRates(offeredRps - mediaRps, atSec) ?? null;
+    const requests = classRates ? (this.services!.countedRps(classRates) + mediaRps) * TICK_SEC : offeredRps * TICK_SEC;
     this.totalRequests += requests;
     this.secondOffered += requests;
 
-    const mediaRps = offeredRps * this.mediaShare;
-    this.flow(offeredRps - mediaRps, atSec);
+    if (classRates) this.serviceFlow(classRates, atSec);
+    else this.flow(offeredRps - mediaRps, atSec);
     if (this.media) {
       this.media.step(mediaRps, atSec);
       this.edgeFlows.get(edgeKey({ from: CLIENTS_ID, to: this.media.entryId }))!.rps = mediaRps;
@@ -465,7 +511,17 @@ class Simulation {
         // Levels without regions or media draw nothing extra, so their runs are exactly as before.
         const area = this.areas.length > 0 ? this.pickArea() : null;
         const isMedia = this.media !== null && (this.mediaShare >= 1 || this.rng() < this.mediaShare);
-        const latencyMs = isMedia ? this.media!.probe(area!, this.rng) : this.probe(area);
+        const classIndex = !isMedia && this.services ? this.pickClass() : null;
+        const latencyMs = isMedia
+          ? this.media!.probe(area!, this.rng)
+          : classIndex !== null
+            ? this.probeService(area, classIndex)
+            : this.probe(area);
+        if (latencyMs !== null && classIndex !== null) {
+          this.classSamples[classIndex]!.add(latencyMs, weight);
+          // A class with its own latency limit is judged on its own (`latency.p99MsByClass`), not in the pool.
+          if (this.level.workload.classes![classIndex]!.p99Ms !== undefined) continue;
+        }
         if (latencyMs !== null) {
           this.samples.add(latencyMs, weight);
           this.secondSamples.add(latencyMs, weight);
@@ -473,6 +529,17 @@ class Simulation {
         }
       }
     }
+  }
+
+  /** A sampled dynamic request's class, by the counted classes' rates now. */
+  private pickClass(): number {
+    const weights = this.services!.probeWeights();
+    let u = this.rng() * sum(weights);
+    for (const [index, weight] of weights.entries()) {
+      u -= weight;
+      if (u < 0) return index;
+    }
+    return weights.findLastIndex((weight) => weight > 0);
   }
 
   /** A sampled request's area, by the users' shares. */
@@ -492,7 +559,13 @@ class Simulation {
       const event = this.events[this.nextEvent++]!;
       switch (event.kind) {
         case 'instanceFailure':
-          this.crashBusiestInstance(atSec);
+          this.crashBusiestInstance(atSec, event.target.service);
+          break;
+        case 'serviceCrash':
+          this.crashService(event, atSec);
+          break;
+        case 'surge':
+          this.log.push({ atSec, kind: 'surgeStarted', nodeId: '', label: event.label, message: `${event.label}: ${event.classId} traffic ×${event.factor}.` });
           break;
         case 'cacheRestart':
           this.data?.restartBusiestCache(atSec);
@@ -544,10 +617,34 @@ class Simulation {
     this.log.push({ atSec, kind: 'regionDown', nodeId: '', region: busiest, message: `${busiest} went dark: every server in it stopped answering.` });
   }
 
-  private crashBusiestInstance(atSec: number): void {
+  /** Every up instance of every app server running the service crashes, for good. */
+  private crashService(event: Extract<ScenarioEvent, { kind: 'serviceCrash' }>, atSec: number): void {
+    for (const [nodeId, states] of this.instances) {
+      const node = this.graph.nodes.get(nodeId) as AppServerSpec;
+      if (!node.services?.includes(event.service) || this.isDark(nodeId)) continue;
+      for (const [index, state] of states.entries()) {
+        if (!state.up) continue;
+        state.up = false;
+        this.fail(nodeId, 'instance_down', state.backlog, atSec);
+        state.backlog = 0;
+        this.log.push({
+          atSec,
+          kind: 'instanceFailed',
+          nodeId,
+          instance: index,
+          label: event.label,
+          message: `${describeInstance(this.graph, nodeId, index)} crashed: ${event.label}.`,
+        });
+      }
+    }
+  }
+
+  /** The up instance getting the most traffic crashes; with `service`, the busiest of those running it. */
+  private crashBusiestInstance(atSec: number, service?: string): void {
     let busiest: { nodeId: string; index: number; state: InstanceState } | null = null;
     for (const [nodeId, states] of this.instances) {
       if (this.isDark(nodeId)) continue;
+      if (service !== undefined && !(this.graph.nodes.get(nodeId) as AppServerSpec).services?.includes(service)) continue;
       for (const [index, state] of states.entries()) {
         if (state.up && (busiest === null || state.arrivalRps > busiest.state.arrivalRps)) {
           busiest = { nodeId, index, state };
@@ -703,6 +800,61 @@ class Simulation {
         if (edge) Object.assign(edge, flow);
       }
     }
+  }
+
+  /**
+   * The app tier of a level with services: DNS picks each area's region as in `route`, then the service tier takes the
+   * classes' requests from there. It books what fails, per class.
+   */
+  private serviceFlow(rates: readonly number[], atSec: number): void {
+    for (const edge of this.edgeFlows.values()) {
+      edge.rps = 0;
+      edge.writeRps = 0;
+    }
+    const entryId = this.graph.entryId;
+    if (entryId === null) return;
+    const total = sum(rates);
+    this.edgeFlows.get(edgeKey({ from: CLIENTS_ID, to: entryId }))!.rps = total;
+    const entry = this.graph.nodes.get(entryId)!;
+    const entries: ServiceEntry[] = [];
+    if (entry.kind === 'dns') {
+      const choices = new Map<RegionId, DnsChoice>();
+      for (const area of this.areas) {
+        const choice = this.dnsChoice(entry, area.near);
+        choices.set(area.near, choice);
+        const share = total * area.share;
+        if (choice.retriedFrom) this.edgeFlows.get(edgeKey({ from: entryId, to: choice.retriedFrom.nodeId }))!.rps += share;
+        this.edgeFlows.get(edgeKey({ from: entryId, to: choice.target.nodeId }))!.rps += share;
+        entries.push({ nodeId: choice.target.nodeId, share: area.share, refused: choice.refused });
+      }
+      this.dnsChoices.set(entryId, choices);
+    } else {
+      entries.push({ nodeId: entryId, share: 1, refused: false });
+    }
+    const tier = this.services!;
+    tier.step(rates, entries, atSec);
+    for (const [key, flow] of tier.edges()) {
+      const edge = this.edgeFlows.get(key);
+      if (edge) Object.assign(edge, flow);
+    }
+  }
+
+  /** Walks one sampled request of a class: to its region as `probe` does, then through the service tier. */
+  private probeService(area: RegionId | null, classIndex: number): number | null {
+    let latencyMs = HOP_LATENCY_MS;
+    let nodeId = this.graph.entryId!;
+    const entry = this.graph.nodes.get(nodeId)!;
+    if (area !== null && entry.kind === 'dns') {
+      const choice = this.dnsChoices.get(nodeId)!.get(area)!;
+      if (choice.retriedFrom) latencyMs += userRttMs(area, choice.retriedFrom.region) + CONNECT_FAIL_MS;
+      if (choice.refused) return null;
+      latencyMs += userRttMs(area, choice.target.region);
+      nodeId = choice.target.nodeId;
+    } else if (area !== null) {
+      latencyMs += userRttMs(area, this.regions.get(nodeId)!);
+    }
+    const rest = this.services!.probe(classIndex, nodeId, this.rng);
+    return rest === null ? null : latencyMs + rest;
   }
 
   /**
@@ -906,7 +1058,9 @@ class Simulation {
         case 'appServer': {
           const states = this.instances.get(node.id)!;
           const dark = this.isDark(node.id);
+          const inFlight = this.services?.inFlight(node.id);
           nodes[node.id] = {
+            ...(inFlight ? { inFlight: inFlight.inFlight, inFlightLimit: inFlight.limit } : {}),
             arrivalRps: sum(states.map((state) => state.arrivalRps)),
             failedRps: this.secondFailedByNode.get(node.id) ?? 0,
             instances: states.map((state) => ({
@@ -919,6 +1073,10 @@ class Simulation {
           break;
         }
         case 'loadBalancer': {
+          if (this.services) {
+            nodes[node.id] = { ...this.services.frame(node.id)!, failedRps: this.secondFailedByNode.get(node.id) ?? 0 };
+            break;
+          }
           const dark = this.isDark(node.id);
           nodes[node.id] = {
             arrivalRps: this.balancerTicks.get(node.id)?.arrivalRps ?? 0,
@@ -940,7 +1098,7 @@ class Simulation {
           break;
         }
         default: {
-          const frame = this.data?.frame(node.id) ?? this.payments?.frame(node.id) ?? this.media?.frame(node.id);
+          const frame = this.data?.frame(node.id) ?? this.payments?.frame(node.id) ?? this.media?.frame(node.id) ?? this.services?.frame(node.id);
           if (frame) nodes[node.id] = { ...frame, failedRps: this.secondFailedByNode.get(node.id) ?? 0 };
           break;
         }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CLIENTS_ID, DNS, QUEUE, REGION_IDS, REPLICATION, SHARDING } from './catalog.ts';
+import { CLIENTS_ID, DNS, QUEUE, REGION_IDS, REPLICATION, SERVICE_CALLS, SHARDING } from './catalog.ts';
 
 // ---------------------------------------------------------------------------
 // Designs: what the player builds.
@@ -22,6 +22,7 @@ export const ComponentKindSchema = z.enum([
   'blobStorage',
   'cdn',
   'dns',
+  'apiGateway',
 ]);
 export type ComponentKind = z.output<typeof ComponentKindSchema>;
 
@@ -33,12 +34,29 @@ export const RegionIdSchema = z.enum(REGION_IDS);
  */
 const RegionFieldSchema = RegionIdSchema.optional();
 
+/** A service id, as levels name them (`workload.services`). */
+const ServiceIdSchema = z.string().regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase letters, digits and dashes, starting with a letter.');
+
 export const AppServerSpecSchema = z.strictObject({
   id: NodeIdSchema,
   kind: z.literal('appServer'),
   size: z.enum(['small', 'medium', 'large', 'xlarge']),
   instances: z.int().min(1).max(64).default(1),
   region: RegionFieldSchema,
+  /**
+   * In a level with services: the services this group runs. One, except in a level that allows a monolith, where calls
+   * between the services it runs stay in-process. Validation turns it away in a level without services.
+   */
+  services: z.array(ServiceIdSchema).min(1).optional(),
+  /**
+   * How it calls other services (a level with services): give up on a call after this many ms (absent: wait as long as
+   * the callee takes), retry a failed or timed-out call up to `retries` times, cap retries at a share of calls (a retry
+   * budget), and serve without an optional call that failed (fallback). Absent means off.
+   */
+  callTimeoutMs: z.literal([...SERVICE_CALLS.timeoutsMs]).optional(),
+  retries: z.int().min(0).max(SERVICE_CALLS.maxRetries).optional(),
+  retryBudget: z.boolean().optional(),
+  fallback: z.boolean().optional(),
 });
 export type AppServerSpec = z.output<typeof AppServerSpecSchema>;
 
@@ -168,6 +186,22 @@ export const DnsSpecSchema = z.strictObject({
 });
 export type DnsSpec = z.output<typeof DnsSpecSchema>;
 
+/**
+ * An API gateway (Amazon API Gateway-like) in a level with services: the clients' one address. It sends each request to
+ * the service its path enters at (one connected entry per service), refuses a path's requests over its rate limit, and
+ * can check tokens itself so the services skip their calls to an authorizer.
+ */
+export const ApiGatewaySpecSchema = z.strictObject({
+  id: NodeIdSchema,
+  kind: z.literal('apiGateway'),
+  /** Requests a second each class (by id) may send; the rest are refused. Absent classes are unlimited. */
+  rateLimits: z.record(z.string(), z.number().positive()).optional(),
+  /** Check each request's token here, so calls to an authorizer service are skipped. */
+  tokenChecks: z.boolean().optional(),
+  region: RegionFieldSchema,
+});
+export type ApiGatewaySpec = z.output<typeof ApiGatewaySpecSchema>;
+
 export const NodeSpecSchema = z.discriminatedUnion('kind', [
   AppServerSpecSchema,
   LoadBalancerSpecSchema,
@@ -180,6 +214,7 @@ export const NodeSpecSchema = z.discriminatedUnion('kind', [
   BlobStorageSpecSchema,
   CdnSpecSchema,
   DnsSpecSchema,
+  ApiGatewaySpecSchema,
 ]);
 export type NodeSpec = z.output<typeof NodeSpecSchema>;
 
@@ -323,9 +358,57 @@ const MediaWorkloadSchema = z.strictObject({
 });
 export type MediaWorkload = z.output<typeof MediaWorkloadSchema>;
 
+/** One call a service makes to another on every call it serves (docs/design.md, "Services and request classes"). */
+const ServiceCallSchema = z.strictObject({
+  service: ServiceIdSchema,
+  /** The caller can serve its answer without this one, if the call fails and the caller falls back. */
+  optional: z.boolean().optional(),
+  /** Put on a queue instead of waited for: the queue's workers run the called service's work. */
+  async: z.boolean().optional(),
+  /** Calls made one after another, each waited for. */
+  count: z.int().min(1).max(20).optional(),
+});
+export type ServiceCall = z.output<typeof ServiceCallSchema>;
+
+/** A named service: its own CPU per call, and the services it calls. */
+const ServiceSchema = z.strictObject({
+  id: ServiceIdSchema,
+  /** What it is, as the player reads it: "search", "recommendations". */
+  label: z.string().min(1),
+  /** CPU time one call needs on an app server. */
+  cpuMs: z.number().positive(),
+  /** The services it calls on every call it serves: in order, or all at once when `parallel`. */
+  calls: z.array(ServiceCallSchema).default([]),
+  parallel: z.boolean().optional(),
+  /** Share of its calls that fail on their own, whatever its load: a flaky dependency. */
+  errorRate: z.number().min(0).lt(1).optional(),
+  /** It checks the caller's token: an API gateway that checks tokens itself makes calls to it unnecessary. */
+  authorizer: z.boolean().optional(),
+  /** Its answers are keyed like this, so a cache beside its callers can hold them. */
+  cacheable: KeyDistributionSchema.optional(),
+});
+export type Service = z.output<typeof ServiceSchema>;
+
+/** A kind of request: a share of the traffic, entering at one service. */
+const RequestClassSchema = z.strictObject({
+  id: ServiceIdSchema,
+  /** What it is, as the player reads it: "searches". */
+  label: z.string().min(1),
+  /** The path users request: "/search". */
+  path: z.string().regex(/^\//),
+  share: z.number().gt(0).max(1),
+  /** The service the path enters at. */
+  entry: ServiceIdSchema,
+  /** Its own latency requirement; otherwise the level's applies. */
+  p99Ms: z.number().positive().optional(),
+  /** Nobody promised it anything: it counts toward neither availability nor p99. */
+  bestEffort: z.boolean().optional(),
+});
+export type RequestClass = z.output<typeof RequestClassSchema>;
+
 const WorkloadSchema = z.strictObject({
-  /** CPU time one request needs on an app server. */
-  cpuMsPerRequest: z.number().positive(),
+  /** CPU time one request needs on an app server. In a level with services, each service has its own instead. */
+  cpuMsPerRequest: z.number().positive().optional(),
   /** Requests still waiting in a queue after this long fail. */
   timeoutMs: z.number().positive(),
   /** Request rate over time, linearly interpolated between points. */
@@ -340,13 +423,42 @@ const WorkloadSchema = z.strictObject({
   payments: PaymentWorkloadSchema.optional(),
   regions: RegionsSchema.optional(),
   media: MediaWorkloadSchema.optional(),
+  /** The product's services and the calls between them (Saga 2). Absent: one implicit service. */
+  services: z.array(ServiceSchema).min(1).optional(),
+  /** The kinds of request, by share of the traffic. With services only. */
+  classes: z.array(RequestClassSchema).min(1).optional(),
+  /** One app server group may run several services, calling each other in-process. */
+  monolith: z.boolean().optional(),
 });
 
 const InstanceFailureEventSchema = z.strictObject({
   atSec: z.number().min(0),
   kind: z.literal('instanceFailure'),
-  /** Which instance crashes. "busiest" is the up instance receiving the most traffic (first in design order on ties). */
-  target: z.strictObject({ kind: z.literal('appServer'), pick: z.literal('busiest') }),
+  /**
+   * Which instance crashes. "busiest" is the up instance receiving the most traffic (first in design order on ties);
+   * with `service`, the busiest of those running it.
+   */
+  target: z.strictObject({ kind: z.literal('appServer'), pick: z.literal('busiest'), service: ServiceIdSchema.optional() }),
+});
+
+/** One class's traffic multiplies for a while (a bot, a partner's batch job): its rate is `factor` times its share. */
+const SurgeEventSchema = z.strictObject({
+  atSec: z.number().min(0),
+  kind: z.literal('surge'),
+  untilSec: z.number().positive(),
+  classId: ServiceIdSchema,
+  factor: z.number().gt(1),
+  /** What surges, for the event log: "a scraper bot". */
+  label: z.string().min(1),
+});
+
+/** A bug crashes whatever runs a service's code: every up instance of every app server running it, for good. */
+const ServiceCrashEventSchema = z.strictObject({
+  atSec: z.number().min(0),
+  kind: z.literal('serviceCrash'),
+  service: ServiceIdSchema,
+  /** What crashed it, for the event log: "a bad export". */
+  label: z.string().min(1),
 });
 
 /** A cache node restarts. Unless it is replicated, it comes back empty. */
@@ -391,6 +503,8 @@ export const ScenarioEventSchema = z.discriminatedUnion('kind', [
   CacheRestartEventSchema,
   HotKeyEventSchema,
   RegionOutageEventSchema,
+  SurgeEventSchema,
+  ServiceCrashEventSchema,
 ]);
 export type ScenarioEvent = z.output<typeof ScenarioEventSchema>;
 
@@ -461,12 +575,16 @@ export const EstimateSchema = z.discriminatedUnion('quantity', [
    * busiest area's users, serving its own users and theirs. Dynamic requests only.
    */
   z.strictObject({ quantity: z.literal('vcpusForSurvivor'), answer: z.number().positive() }),
+  /**
+   * vCPUs one service keeps busy at the peak: every call it gets (each class's share, times the calls on its way there)
+   * × its CPU time per call. Levels with services.
+   */
+  z.strictObject({ quantity: z.literal('serviceVcpusAtPeak'), service: ServiceIdSchema, answer: z.number().positive() }),
 ]);
 export type Estimate = z.output<typeof EstimateSchema>;
 export type EstimateQuantity = Estimate['quantity'];
 
-export const LevelSchema = z
-  .strictObject({
+const LevelBaseSchema = z.strictObject({
     id: z.string().regex(/^\d{2}-[a-z0-9-]+$/),
     title: z.string().min(1),
     concept: z.string().min(1),
@@ -498,10 +616,12 @@ export const LevelSchema = z
     solutions: z.array(SolutionSchema).min(1),
     /** Known wrong answers. CI proves they fail; the debrief can show them as common traps. */
     antiSolutions: z.array(AntiSolutionSchema).default([]),
-  })
-  .superRefine((level, ctx) => {
+  });
+
+export const LevelSchema = LevelBaseSchema.superRefine((level, ctx) => {
     const { data, payments, regions, media } = level.workload;
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
+    checkServices(level, issue);
     if (data && payments) {
       // Each request would fail independently at both, and be counted twice. No level needs both yet.
       issue('A level has a data workload or payments, not both.');
@@ -534,3 +654,84 @@ export const LevelSchema = z
     }
   });
 export type Level = z.output<typeof LevelSchema>;
+
+/**
+ * The rules of a level with services (docs/design.md, "Services and request classes"): services and classes come
+ * together; CPU is per service; every reference names a real service or class; the calls can't loop; async work has no
+ * calls of its own; a cache is offered exactly when a service is cacheable, and at most one is.
+ */
+function checkServices(level: z.output<typeof LevelBaseSchema>, issue: (message: string) => void): void {
+  const { services, classes, monolith, data, payments, cpuMsPerRequest } = level.workload;
+  const offers = (kind: ComponentKind) => level.components.includes(kind);
+  if (!services) {
+    if (classes) issue('Request classes need services to enter.');
+    if (monolith) issue('Only a level with services can allow a monolith.');
+    if (cpuMsPerRequest === undefined) issue('A level without services needs cpuMsPerRequest.');
+    if (offers('apiGateway')) issue('An API gateway routes between services: a level that offers one needs services.');
+    for (const event of level.events) {
+      if (event.kind === 'surge' || event.kind === 'serviceCrash') issue(`A ${event.kind} event needs a level with services.`);
+      if (event.kind === 'instanceFailure' && event.target.service !== undefined) issue('Only a level with services can crash a service.');
+    }
+    return;
+  }
+  if (!classes) issue('A level with services needs request classes.');
+  if (cpuMsPerRequest !== undefined) issue('A level with services sets CPU per service, not cpuMsPerRequest.');
+  if (data || payments) issue('A level with services has no data tier or payments yet.');
+  const ids = new Set(services.map((service) => service.id));
+  if (ids.size !== services.length) issue('Service ids must be unique.');
+  for (const service of services) {
+    for (const call of service.calls) {
+      if (!ids.has(call.service)) issue(`${service.id} calls an unknown service "${call.service}".`);
+      if (call.service === service.id) issue(`${service.id} can't call itself.`);
+      if (!call.async) continue;
+      const target = services.find((s) => s.id === call.service);
+      if (target && target.calls.length > 0) issue(`${call.service} runs as async jobs, so it can't call other services.`);
+      if (!offers('queue')) issue(`${service.id} calls ${call.service} through a queue: the level must offer one.`);
+      if (call.optional || call.count !== undefined) issue('An async call is neither optional nor repeated.');
+    }
+  }
+  if (topologicalServices(services) === null) issue('Services call each other in a loop.');
+  const cacheable = services.filter((service) => service.cacheable).length;
+  if (cacheable > 1) issue('At most one service is cacheable.');
+  if ((cacheable > 0) !== offers('cache')) issue('A level with services offers a cache exactly when a service is cacheable.');
+  if (!classes) return;
+  const classIds = new Set(classes.map((c) => c.id));
+  if (classIds.size !== classes.length) issue('Request class ids must be unique.');
+  if (!shareSum(classes.map((c) => c.share))) issue('Request class shares must add up to 1.');
+  for (const c of classes) if (!ids.has(c.entry)) issue(`Class ${c.id} enters at an unknown service "${c.entry}".`);
+  if (classes.every((c) => c.bestEffort)) issue('At least one class must count toward availability.');
+  for (const event of level.events) {
+    if (event.kind === 'surge') {
+      if (!classIds.has(event.classId)) issue(`A surge names an unknown class "${event.classId}".`);
+      if (event.untilSec <= event.atSec) issue('A surge must end after it starts.');
+    }
+    if (event.kind === 'serviceCrash' && !ids.has(event.service)) issue(`A service crash names an unknown service "${event.service}".`);
+    if (event.kind === 'instanceFailure' && event.target.service !== undefined && !ids.has(event.target.service)) {
+      issue(`An instance failure names an unknown service "${event.target.service}".`);
+    }
+  }
+}
+
+/** Service ids with every caller before its callees, or null when the calls loop. */
+export function topologicalServices(services: readonly Pick<Service, 'id' | 'calls'>[]): string[] | null {
+  const ids = services.map((service) => service.id);
+  const known = new Set(ids);
+  const edges = services.flatMap((service) =>
+    service.calls.filter((call) => known.has(call.service)).map((call) => ({ from: service.id, to: call.service })),
+  );
+  const indegree = new Map(ids.map((id) => [id, 0]));
+  for (const { to } of edges) indegree.set(to, indegree.get(to)! + 1);
+  const ready = ids.filter((id) => indegree.get(id) === 0);
+  const order: string[] = [];
+  while (ready.length > 0) {
+    const id = ready.shift()!;
+    order.push(id);
+    for (const edge of edges) {
+      if (edge.from !== id) continue;
+      const left = indegree.get(edge.to)! - 1;
+      indegree.set(edge.to, left);
+      if (left === 0) ready.push(edge.to);
+    }
+  }
+  return order.length === ids.length ? order : null;
+}

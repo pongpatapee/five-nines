@@ -6,7 +6,7 @@ import { BLOB_STORAGE, CDN, REGION_RTT_MS, USER_RTT_MS, type RegionId } from './
 import type { ComponentKind, Level, NodeSpec } from './schema.ts';
 
 /** The kinds that run in a region: everything else is global (the CDN, DNS) or has no place (a level without regions). */
-export const REGIONAL_KINDS: readonly ComponentKind[] = ['appServer', 'loadBalancer', 'blobStorage'];
+export const REGIONAL_KINDS: readonly ComponentKind[] = ['appServer', 'loadBalancer', 'blobStorage', 'apiGateway'];
 
 /** The kinds the clients send media requests to. */
 export const MEDIA_ENTRY_KINDS: readonly ComponentKind[] = ['cdn', 'blobStorage'];

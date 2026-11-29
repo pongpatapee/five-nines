@@ -49,6 +49,39 @@ Known shortcuts in the engine as built. Each one should either stay documented i
 - **A region outage** darkens every app server and load balancer in the busiest region (most app-server arrivals so far, the first offered region on a tie), from `atSec` to `untilSec` or the end of the run. Their requests fail as `region_down` at once (a refused connection, not a timeout).
 - **Usage billing.** CDN requests ($1 per million) and S3 GETs ($0.40 per million) and storage ($0.023 per GB-month) are priced for a 30-day month at the run's average request rate, at list prices. Data transfer out is not billed: every design sends the same bytes to the same users. So a CDN costs more per request than the bucket, which is honest for request pricing and leaves the decision to latency and the GET limit. DNS is $1 a month plus $1 per target, doubled for 10-second checks.
 
+### Services and request classes (Saga 2)
+
+Saga 1 has one kind of app server: every request does the same CPU work. Saga 2 splits the product into **services** (`services.ts`), and its traffic into **request classes** that travel different paths through them. A level opts in by listing `workload.services`; a level without them is one implicit service (CPU `cpuMsPerRequest`, no calls) and one class, and runs through the engine exactly as before, drawing no extra randomness. A test runs Saga 1 designs both ways (as written, and rewritten with that one explicit service) and checks they agree.
+
+**The workload.**
+
+- A **service** is a named piece of the product ("feed", "search", "auth") with its own CPU per call (`cpuMs`) and the services it calls on every call (`calls`, in order, or all at once when `parallel`). A call can be `optional` (the page can be served without it), `async` (put on a queue instead of waited for), or made `count` times in a row. A service can fail a share of its calls on its own (`errorRate`, a flaky dependency), check tokens for its callers (`authorizer`), or answer from a key space a cache can hold (`cacheable`). The calls form a fixed dependency graph, the product's architecture; it can't loop.
+- A **request class** is a share of the traffic (`share`), the path users see (`/search`) and the service that path enters at (`entry`). It may have its own p99 limit (`p99Ms`), or be **best effort** (`bestEffort`): nobody promised it anything, so it counts toward neither availability nor p99, though it uses CPU like any other request. Exports, crawlers and bots are best effort.
+- New events: a **surge** multiplies one class's rate for a while (a bot, a partner's batch job), and a **service crash** takes down every instance running a service (a bug that crashes whatever runs that code). An instance failure may name the service whose busiest instance it hits.
+
+**The design.**
+
+- An app server group runs a **service**. In a level that allows a monolith (`workload.monolith`), one group may run several, and calls between them stay in-process: their CPU joins the same request on the same instance, with no hop and no second queue.
+- An **API gateway** (`apiGateway`) is the one address the clients use, and sends each class to the entry (a load balancer or an app server) of the service its path enters at. Without one, the clients' single entry must run every entry service: a monolith. Per class it can **rate-limit** (requests over the limit a second are refused at once, `rate_limited`) and it can **check tokens** itself, so calls to an authorizer service are skipped. A flat $90 a month, 100,000 requests a second, 2 ms (deviation: Amazon API Gateway bills per request, about $1 a million; at this game's rates that would be most of every budget and teach nothing, so the game charges a flat fee like a self-run gateway).
+- A **call to another service** is a line from the caller's app server to the callee's entry. Each app server has call settings for the services it calls: a **timeout** (give up after 50 to 1,000 ms; without one it waits as long as the callee takes), **retries** (0 to 3, each after a failed or timed-out attempt), a **retry budget** (retries at most 10% of calls, as gRPC and Finagle do), and **fallback** (serve the page without an optional call that failed). A **cache** beside a caller holds the answers of a cacheable service (look-aside, the ElastiCache model, keyed by the service's key space). An **async** call goes on a queue beside the caller; the queue's workers run the called service's work (2 vCPU each), within the level's deadline.
+
+**The engine, each tick.**
+
+1. **Flow down.** Each class's rate goes through DNS and the gateway (rate limits) to its entry, through load balancers as before, then down the call graph in topological order: each app server finishes what its station serves and makes its remote calls, each counted as an arrival at the callee. A call later in a sequence is made only if the ones before it succeeded (by the previous tick's outcomes); each retry is another arrival. The callee works on every arrival it doesn't time out on, including calls whose caller already gave up: retries after timeouts are work done twice.
+2. **Stations.** An instance serving several kinds of call is one station: arrivals add up, and the mean service time is their mix. The M/M/c+D queue and its timeout are unchanged.
+3. **In flight.** Each instance has 25 slots per vCPU for requests in flight (threads, connections). A request holds a slot while it runs and while it waits on other services. By Little's law the slots needed are Σ arrivals × holding time (from the previous tick's downstream times); beyond the limit, the excess is refused at once (`saturated`). That is how a slow downstream drags its callers: a page that never calls it still finds no slot.
+4. **Outcomes, bottom up.** Every (entry, service) pair gets an outcome: the chance a call succeeds, what fails it (by node and reason), and its response time's mean and variance. A caller's timeout is judged against a two-moment fit of the callee's response time (a shifted exponential with the same mean and variance): the share that times out fails, or falls back. Sequential calls add their times; parallel ones take the longest. A request succeeds when every call it needs succeeds (independent, so the chances multiply), and each failure is booked once, to the first thing that failed it.
+5. **Requests.** Each class's requests fail by its outcome, exactly, and best-effort classes are tallied apart. Probes walk the same graph, sampling each station's wait, each call (a timeout cuts it short; a retry samples again) and the slowest of parallel calls, for p99, overall and per class.
+
+**What it doesn't model** (each a model simplification):
+
+- A request holds an in-flight slot while it runs and while it waits on another service, not while it waits in a CPU queue or on the data tier.
+- Attempts and calls fail independently: a retry is as likely to fail as the first try, given the callee's state.
+- The two-moment fit is an approximation; probes sample the real chain, so latency is honest even where the fit is rough.
+- A sequential call's chance of being made, and a retry's chance of being needed, use the previous tick's outcomes (100 ms of lag).
+- One cacheable service per level, and its answers never go stale.
+- A level with services has no data tier or payments: each service's data is inside its CPU cost.
+
 ### Workload model
 
 The workload model is what keeps "add a cache" from fixing everything. Each level defines:
