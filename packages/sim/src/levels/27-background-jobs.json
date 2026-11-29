@@ -1,0 +1,233 @@
+{
+  "id": "27-background-jobs",
+  "title": "Background Jobs",
+  "concept": "Hand slow work to a queue, and size workers for the deadline",
+  "briefing": [
+    "Every video upload (10 ms to accept) needs a transcode: 500 ms of CPU, done in the background by a queue's workers. Each worker has 2 vCPUs: 4 transcodes a second.",
+    "50 uploads a second, and 150 for a minute after a creator's livestream ends at 1:00. A transcode must finish within 2 minutes of the upload.",
+    "Uploads must answer within 100 ms (p99). $1,400 a month."
+  ],
+  "debrief": [
+    "Workers for the peak would need 38 of them, idle most of the run. Workers for the average fall behind for good.",
+    "In between, the queue holds the minute's backlog and the workers drain it before any job is two minutes old. The upload itself answers in milliseconds.",
+    "In an interview: move slow work off the request path onto a queue, return at once, and size the workers for the deadline, not for the peak."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer",
+    "queue"
+  ],
+  "durationSec": 240,
+  "seed": 2727,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 50
+      },
+      {
+        "atSec": 60,
+        "rps": 50
+      },
+      {
+        "atSec": 61,
+        "rps": 150
+      },
+      {
+        "atSec": 120,
+        "rps": 150
+      },
+      {
+        "atSec": 121,
+        "rps": 50
+      },
+      {
+        "atSec": 240,
+        "rps": 50
+      }
+    ],
+    "services": [
+      {
+        "id": "upload",
+        "label": "uploads",
+        "cpuMs": 10,
+        "calls": [
+          {
+            "service": "transcode",
+            "async": true
+          }
+        ]
+      },
+      {
+        "id": "transcode",
+        "label": "transcoding",
+        "cpuMs": 500
+      }
+    ],
+    "classes": [
+      {
+        "id": "uploads",
+        "label": "uploads",
+        "path": "/upload",
+        "share": 1,
+        "entry": "upload"
+      }
+    ]
+  },
+  "events": [],
+  "requirements": {
+    "p99Ms": 100,
+    "budgetUsdPerMonth": 1400,
+    "processWithinSec": 120
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "transcode",
+    "answer": 75
+  },
+  "solutions": [
+    {
+      "name": "Sixteen workers",
+      "explanation": "64 transcodes a second: the minute's backlog waits at most about 80 seconds.",
+      "design": {
+        "nodes": [
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 16
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "Twenty workers",
+      "explanation": "A little more headroom: the backlog clears sooner.",
+      "design": {
+        "nodes": [
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 20
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "Workers for the average",
+      "explanation": "Twelve workers do 48 a second, less than even the quiet rate: the backlog only grows.",
+      "design": {
+        "nodes": [
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 12
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    },
+    {
+      "name": "Workers for the peak",
+      "explanation": "38 workers keep up with the livestream minute, and cost far more than the budget.",
+      "design": {
+        "nodes": [
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 38
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "budget"
+      ]
+    }
+  ]
+}

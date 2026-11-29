@@ -1,0 +1,388 @@
+{
+  "id": "22-fan-out",
+  "title": "Fan-Out",
+  "concept": "Tail latency at scale: a page is as slow as its slowest call",
+  "briefing": [
+    "The home page asks five services at once: weather, news, stocks and sports (15 ms each, and optional) and friends (2 ms, required). It answers when the last one does. 300 pages a second.",
+    "Each call is usually quick, but one in a hundred is slow, and with five calls a page, the slowest of five is what the user waits for.",
+    "Home pages must answer within 70 ms (p99)."
+  ],
+  "debrief": [
+    "One widget's p99 is about 50 ms. The slowest of four is slow far more often: the page's p99 is past 70 ms, and bigger servers barely move it, because the slowness is the work, not a queue.",
+    "With a 50 ms call timeout and a fallback, a straggler widget is dropped instead of waited for. The tail is cut off.",
+    "In an interview: fan-out multiplies tail latency. Bound it with timeouts and partial results, or with hedged requests sent to a second replica."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer"
+  ],
+  "durationSec": 120,
+  "seed": 2222,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 120
+      },
+      {
+        "atSec": 15,
+        "rps": 300
+      },
+      {
+        "atSec": 120,
+        "rps": 300
+      }
+    ],
+    "services": [
+      {
+        "id": "home",
+        "label": "home",
+        "cpuMs": 3,
+        "parallel": true,
+        "calls": [
+          {
+            "service": "weather",
+            "optional": true
+          },
+          {
+            "service": "news",
+            "optional": true
+          },
+          {
+            "service": "stocks",
+            "optional": true
+          },
+          {
+            "service": "sports",
+            "optional": true
+          },
+          {
+            "service": "friends"
+          }
+        ]
+      },
+      {
+        "id": "weather",
+        "label": "weather",
+        "cpuMs": 15
+      },
+      {
+        "id": "news",
+        "label": "news",
+        "cpuMs": 15
+      },
+      {
+        "id": "stocks",
+        "label": "stocks",
+        "cpuMs": 15
+      },
+      {
+        "id": "sports",
+        "label": "sports",
+        "cpuMs": 15
+      },
+      {
+        "id": "friends",
+        "label": "friends",
+        "cpuMs": 2
+      }
+    ],
+    "classes": [
+      {
+        "id": "home",
+        "label": "home pages",
+        "path": "/",
+        "share": 1,
+        "entry": "home"
+      }
+    ]
+  },
+  "events": [],
+  "requirements": {
+    "p99Ms": 70,
+    "budgetUsdPerMonth": 2400
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "weather",
+    "answer": 4.5
+  },
+  "solutions": [
+    {
+      "name": "Cut the stragglers at 50 ms",
+      "explanation": "Home waits at most 50 ms for any widget and falls back without it. Friends, which is quick and required, always makes it.",
+      "design": {
+        "nodes": [
+          {
+            "id": "home",
+            "kind": "appServer",
+            "size": "medium",
+            "instances": 1,
+            "services": [
+              "home"
+            ],
+            "callTimeoutMs": 50,
+            "fallback": true
+          },
+          {
+            "id": "weather",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "weather"
+            ]
+          },
+          {
+            "id": "news",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "news"
+            ]
+          },
+          {
+            "id": "stocks",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "stocks"
+            ]
+          },
+          {
+            "id": "sports",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "sports"
+            ]
+          },
+          {
+            "id": "friends",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "friends"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "home"
+          },
+          {
+            "from": "home",
+            "to": "weather"
+          },
+          {
+            "from": "home",
+            "to": "news"
+          },
+          {
+            "from": "home",
+            "to": "stocks"
+          },
+          {
+            "from": "home",
+            "to": "sports"
+          },
+          {
+            "from": "home",
+            "to": "friends"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "Wait for every widget",
+      "explanation": "No timeout: the page waits for the slowest of five, and its p99 lands past 70 ms.",
+      "design": {
+        "nodes": [
+          {
+            "id": "home",
+            "kind": "appServer",
+            "size": "medium",
+            "instances": 1,
+            "services": [
+              "home"
+            ]
+          },
+          {
+            "id": "weather",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "weather"
+            ]
+          },
+          {
+            "id": "news",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "news"
+            ]
+          },
+          {
+            "id": "stocks",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "stocks"
+            ]
+          },
+          {
+            "id": "sports",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "sports"
+            ]
+          },
+          {
+            "id": "friends",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "friends"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "home"
+          },
+          {
+            "from": "home",
+            "to": "weather"
+          },
+          {
+            "from": "home",
+            "to": "news"
+          },
+          {
+            "from": "home",
+            "to": "stocks"
+          },
+          {
+            "from": "home",
+            "to": "sports"
+          },
+          {
+            "from": "home",
+            "to": "friends"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "latency"
+      ]
+    },
+    {
+      "name": "Bigger widget servers",
+      "explanation": "Extra-large servers everywhere remove the queueing, not the slow calls: the p99 barely moves.",
+      "design": {
+        "nodes": [
+          {
+            "id": "home",
+            "kind": "appServer",
+            "size": "medium",
+            "instances": 1,
+            "services": [
+              "home"
+            ]
+          },
+          {
+            "id": "weather",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 1,
+            "services": [
+              "weather"
+            ]
+          },
+          {
+            "id": "news",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 1,
+            "services": [
+              "news"
+            ]
+          },
+          {
+            "id": "stocks",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 1,
+            "services": [
+              "stocks"
+            ]
+          },
+          {
+            "id": "sports",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 1,
+            "services": [
+              "sports"
+            ]
+          },
+          {
+            "id": "friends",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "friends"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "home"
+          },
+          {
+            "from": "home",
+            "to": "weather"
+          },
+          {
+            "from": "home",
+            "to": "news"
+          },
+          {
+            "from": "home",
+            "to": "stocks"
+          },
+          {
+            "from": "home",
+            "to": "sports"
+          },
+          {
+            "from": "home",
+            "to": "friends"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "latency"
+      ]
+    }
+  ]
+}

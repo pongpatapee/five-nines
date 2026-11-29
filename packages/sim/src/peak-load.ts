@@ -633,16 +633,33 @@ function paymentLoads(
 
 /** Requests in the whole run: the traffic curve integrated over the level's duration. */
 export function totalRequests(level: Level): number {
-  const points = level.workload.traffic;
   const end = level.durationSec;
+  const all = trafficIntegral(level, 0, end);
+  const classes = level.workload.classes;
+  if (!classes) return all;
+  // With services: best-effort classes don't count, and a surge adds its class's extra traffic while it lasts.
+  const dynamic = dynamicShare(level);
+  let total = all * (1 - dynamic) + all * dynamic * classes.reduce((sum, c) => sum + (c.bestEffort ? 0 : c.share), 0);
+  for (const event of level.events) {
+    if (event.kind !== 'surge') continue;
+    const c = classes.find((k) => k.id === event.classId);
+    if (!c || c.bestEffort) continue;
+    total += (event.factor - 1) * c.share * dynamic * trafficIntegral(level, event.atSec, Math.min(event.untilSec, end));
+  }
+  return total;
+}
+
+/** Requests offered between two times: the traffic curve integrated, linear between points, clipped to the run. */
+function trafficIntegral(level: Level, start: number, stop: number): number {
+  const points = level.workload.traffic;
+  const end = Math.min(stop, level.durationSec);
   let total = 0;
   for (let i = 0; i < points.length; i++) {
     const a = points[i]!;
     const b = points[i + 1] ?? { atSec: Math.max(end, a.atSec), rps: a.rps };
-    const from = Math.min(a.atSec, end);
+    const from = Math.max(start, Math.min(a.atSec, end));
     const to = Math.min(b.atSec, end);
     if (to <= from) continue;
-    // Linear between the points; clipped at the end of the run.
     const rpsAt = (t: number) => a.rps + ((b.rps - a.rps) * (t - a.atSec)) / Math.max(1e-9, b.atSec - a.atSec);
     total += ((rpsAt(from) + rpsAt(to)) / 2) * (to - from);
   }

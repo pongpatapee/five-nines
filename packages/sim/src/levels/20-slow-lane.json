@@ -1,0 +1,136 @@
+{
+  "id": "20-slow-lane",
+  "title": "Slow Lane",
+  "concept": "Timeouts and fallbacks: don't wait forever on what you can live without",
+  "briefing": [
+    "The Everything Feed (5 ms a page) asks the recommendations service for a 'you might like' box (20 ms a call). 1,000 pages a second, until a 30-second burst of 3,000 at 1:05.",
+    "Recommendations are nice to have: a feed without them is still a feed. But a server only has so many slots for requests in flight (25 per vCPU), and a request waiting on recommendations holds one.",
+    "Recommendations for the burst would need 60 vCPUs. The budget is $1,800 a month."
+  ],
+  "debrief": [
+    "In the burst, recommendations fall behind and their answers take up to a second. Waiting for them, every feed request holds its slot, the feed servers run out, and the feed fails too.",
+    "With a 100 ms call timeout and a fallback, the feed gives up on a slow box and ships the page without it. 250 ms still holds too many slots.",
+    "In an interview: set a timeout on every remote call, shorter than your own deadline, and decide what to serve when an optional dependency is slow."
+  ],
+  "components": ["appServer", "loadBalancer"],
+  "durationSec": 180,
+  "seed": 2020,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 1000 },
+      { "atSec": 60, "rps": 1000 },
+      { "atSec": 65, "rps": 3000 },
+      { "atSec": 90, "rps": 3000 },
+      { "atSec": 95, "rps": 1000 },
+      { "atSec": 180, "rps": 1000 }
+    ],
+    "services": [
+      { "id": "feed", "label": "feed", "cpuMs": 5, "calls": [{ "service": "recs", "optional": true }] },
+      { "id": "recs", "label": "recommendations", "cpuMs": 20 }
+    ],
+    "classes": [{ "id": "feeds", "label": "feeds", "path": "/", "share": 1, "entry": "feed" }]
+  },
+  "events": [],
+  "requirements": { "p99Ms": 200, "budgetUsdPerMonth": 1800 },
+  "estimate": { "quantity": "serviceVcpusAtPeak", "service": "recs", "answer": 60 },
+  "solutions": [
+    {
+      "name": "100 ms timeout, fall back",
+      "explanation": "The feed waits at most 100 ms for recommendations, then serves the page without them. The burst costs the box, not the page.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "feed", "kind": "appServer", "size": "large", "instances": 3, "services": ["feed"], "callTimeoutMs": 100, "fallback": true },
+          { "id": "lb-recs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "recs", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["recs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "feed" },
+          { "from": "feed", "to": "lb-recs" },
+          { "from": "lb-recs", "to": "recs" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "50 ms timeout, fall back",
+      "explanation": "An even shorter timeout: more pages go without the box during the burst, and none of them wait.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "feed", "kind": "appServer", "size": "large", "instances": 3, "services": ["feed"], "callTimeoutMs": 50, "fallback": true },
+          { "id": "lb-recs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "recs", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["recs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "feed" },
+          { "from": "feed", "to": "lb-recs" },
+          { "from": "lb-recs", "to": "recs" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "Wait for recommendations",
+      "explanation": "No timeout, no fallback: in the burst the feed waits on recommendations until its slots run out, and fails with them.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "feed", "kind": "appServer", "size": "large", "instances": 3, "services": ["feed"] },
+          { "id": "lb-recs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "recs", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["recs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "feed" },
+          { "from": "feed", "to": "lb-recs" },
+          { "from": "lb-recs", "to": "recs" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    },
+    {
+      "name": "Timeout without a fallback",
+      "explanation": "The feed gives up after 100 ms, then fails the page anyway: the burst's slow boxes become errors.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "feed", "kind": "appServer", "size": "large", "instances": 3, "services": ["feed"], "callTimeoutMs": 100 },
+          { "id": "lb-recs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "recs", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["recs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "feed" },
+          { "from": "feed", "to": "lb-recs" },
+          { "from": "lb-recs", "to": "recs" }
+        ]
+      },
+      "expectedFailure": ["availability"]
+    },
+    {
+      "name": "Recommendations for the burst",
+      "explanation": "Four extra-large recommendation servers keep up with the burst, and cost more than the whole budget.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "feed", "kind": "appServer", "size": "large", "instances": 3, "services": ["feed"] },
+          { "id": "lb-recs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "recs", "kind": "appServer", "size": "xlarge", "instances": 5, "services": ["recs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "feed" },
+          { "from": "feed", "to": "lb-recs" },
+          { "from": "lb-recs", "to": "recs" }
+        ]
+      },
+      "expectedFailure": ["budget"]
+    }
+  ]
+}

@@ -130,19 +130,19 @@ export function checkServiceDesign(design: Design, level: Level, byId: ReadonlyM
       report('error', 'needs_queue', `${node.id} hands some work to a queue. Connect it to one, so its workers can do the work.`, node.id);
     }
     if (!needsQueue && queues.length > 0) {
-      report('error', 'invalid_target', `${node.id} has nothing to put on ${queues[0]!.id}: none of its calls go through a queue.`, node.id);
+      report('error', 'not_called', `${node.id} has nothing to put on ${queues[0]!.id}: none of its calls go through a queue.`, node.id);
     }
     if (queues.length > 1) report('error', 'duplicate_data_target', `${node.id} is connected to more than one queue. Connect it to one.`, node.id);
     const caches = targets.filter((target) => target.kind === 'cache');
     if (caches.length > 0 && !callsCacheable) {
       const cacheable = [...model.services.values()].find((service) => service.cacheable);
-      report('error', 'invalid_target', `${caches[0]!.id} holds ${cacheable ? label(cacheable.id) : "a service's"} answers, and ${node.id} doesn't call ${cacheable ? 'it' : 'one'}.`, node.id);
+      report('error', 'not_called', `${caches[0]!.id} holds ${cacheable ? label(cacheable.id) : "a service's"} answers, and ${node.id} doesn't call ${cacheable ? 'it' : 'one'}.`, node.id);
     }
     if (caches.length > 1) report('error', 'duplicate_data_target', `${node.id} is connected to more than one cache. Connect it to one.`, node.id);
     for (const target of targets) {
       if (target.kind !== 'loadBalancer' && target.kind !== 'appServer') continue;
       if (![...serves(target)].some((service) => called.has(service))) {
-        report('error', 'invalid_target', `${node.id} doesn't call anything ${target.id} runs.`, node.id);
+        report('error', 'not_called', `${node.id} doesn't call anything ${target.id} runs.`, node.id);
       }
     }
   }

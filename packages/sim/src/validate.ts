@@ -44,7 +44,8 @@ export type IssueCode =
   | 'mixed_services'
   | 'route_missing'
   | 'duplicate_route'
-  | 'needs_queue';
+  | 'needs_queue'
+  | 'not_called';
 
 export interface DesignIssue {
   /** Errors block the simulation; warnings don't. */

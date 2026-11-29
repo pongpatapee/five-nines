@@ -11,7 +11,8 @@ const CASES = LEVELS.map((level) => [level.id, level] as const);
 describe('the numbers box', () => {
   it.each(CASES)('%s has the traffic, CPU per request, timeout, requirements and budget', (_, level) => {
     const numbers = levelNumbers(level);
-    expect(numbers.cpuMsPerRequest).toBe(level.workload.cpuMsPerRequest);
+    expect(numbers.cpuMsPerRequest).toBe(level.workload.cpuMsPerRequest ?? null);
+    expect(numbers.services === null).toBe(level.workload.services === undefined);
     expect(numbers.timeoutMs).toBe(level.workload.timeoutMs);
     expect(numbers.traffic.startRps).toBe(level.workload.traffic[0]!.rps);
     const peak = Math.max(numbers.traffic.sustainedRps, ...numbers.traffic.spikes.map((spike) => spike.rps));
@@ -58,7 +59,10 @@ describe('the numbers box', () => {
 
   it('names what happens during the run, without saying when', () => {
     const surprises = LEVELS.map((level) => levelNumbers(level).surprises.map((surprise) => surprise.kind));
-    expect(surprises).toEqual([[], [], ['crash'], ['crash'], [], [], [], ['hotKey'], ['cacheRestart'], [], ['rateLimit'], [], [], ['regionOutage'], ['regionOutage']]);
+    expect(surprises).toEqual([
+      [], [], ['crash'], ['crash'], [], [], [], ['hotKey'], ['cacheRestart'], [], ['rateLimit'], [], [], ['regionOutage'], ['regionOutage'],
+      ['serviceCrash'], [], [], ['serviceCrash'], [], ['crash'], [], [], ['crash'], ['surge'], [], [], ['surge'],
+    ]);
     for (const level of LEVELS) {
       for (const surprise of levelNumbers(level).surprises) expect(surprise).not.toHaveProperty('atSec');
     }

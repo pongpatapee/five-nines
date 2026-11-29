@@ -1,0 +1,103 @@
+{
+  "id": "21-single-sign-on",
+  "title": "Single Sign-On",
+  "concept": "A dependency every request needs: take it off the path",
+  "briefing": [
+    "Every request checks the user's token with the auth service first (1 ms), then does its work: feeds 5 ms, profiles 10 ms. 2,000 requests a second at the peak; 70% are feeds.",
+    "At 1:00 the busiest auth server crashes. Every feed and every profile needs auth, so whatever happens to auth happens to everything.",
+    "The API gateway can check tokens itself, signed so no call is needed. The budget is $1,000 a month."
+  ],
+  "debrief": [
+    "One auth server is a single point of failure for every service at once: its crash fails 100% of requests. Spare auth servers would cost more than the budget.",
+    "With the gateway checking signed tokens, nothing calls auth on the way: no hop, no shared server to lose.",
+    "In an interview: check signed tokens (JWTs) at the edge instead of calling an auth service per request. Look hard at any dependency every request needs."
+  ],
+  "components": ["appServer", "loadBalancer", "apiGateway"],
+  "durationSec": 180,
+  "seed": 2121,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 800 },
+      { "atSec": 20, "rps": 2000 },
+      { "atSec": 180, "rps": 2000 }
+    ],
+    "services": [
+      { "id": "feed", "label": "feed", "cpuMs": 5, "calls": [{ "service": "auth" }] },
+      { "id": "profile", "label": "profiles", "cpuMs": 10, "calls": [{ "service": "auth" }] },
+      { "id": "auth", "label": "auth", "cpuMs": 1, "authorizer": true }
+    ],
+    "classes": [
+      { "id": "feeds", "label": "feeds", "path": "/", "share": 0.7, "entry": "feed" },
+      { "id": "profiles", "label": "profiles", "path": "/profile", "share": 0.3, "entry": "profile" }
+    ]
+  },
+  "events": [{ "atSec": 60, "kind": "instanceFailure", "target": { "kind": "appServer", "pick": "busiest", "service": "auth" } }],
+  "requirements": { "p99Ms": 100, "budgetUsdPerMonth": 1000 },
+  "estimate": { "quantity": "serviceVcpusAtPeak", "service": "auth", "answer": 2 },
+  "solutions": [
+    {
+      "name": "Tokens checked at the gateway",
+      "explanation": "The gateway checks every token, so feeds and profiles never call auth. Nothing runs auth; nothing can crash it.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway", "tokenChecks": true },
+          { "id": "feed", "kind": "appServer", "size": "xlarge", "instances": 1, "services": ["feed"] },
+          { "id": "profile", "kind": "appServer", "size": "large", "instances": 1, "services": ["profile"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "feed" },
+          { "from": "gateway", "to": "profile" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "One auth server",
+      "explanation": "Feeds and profiles both call one medium auth server. When it crashes, every request fails.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "feed", "kind": "appServer", "size": "xlarge", "instances": 1, "services": ["feed"] },
+          { "id": "profile", "kind": "appServer", "size": "large", "instances": 1, "services": ["profile"] },
+          { "id": "lb-auth", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "auth", "kind": "appServer", "size": "medium", "instances": 1, "services": ["auth"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "feed" },
+          { "from": "gateway", "to": "profile" },
+          { "from": "feed", "to": "lb-auth" },
+          { "from": "profile", "to": "lb-auth" },
+          { "from": "lb-auth", "to": "auth" }
+        ]
+      },
+      "expectedFailure": ["availability"]
+    },
+    {
+      "name": "A spare auth server",
+      "explanation": "Two medium auth servers behind a load balancer survive the crash, and push the bill past $1,000.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "feed", "kind": "appServer", "size": "xlarge", "instances": 1, "services": ["feed"] },
+          { "id": "profile", "kind": "appServer", "size": "large", "instances": 1, "services": ["profile"] },
+          { "id": "lb-auth", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "auth", "kind": "appServer", "size": "medium", "instances": 2, "services": ["auth"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "feed" },
+          { "from": "gateway", "to": "profile" },
+          { "from": "feed", "to": "lb-auth" },
+          { "from": "profile", "to": "lb-auth" },
+          { "from": "lb-auth", "to": "auth" }
+        ]
+      },
+      "expectedFailure": ["budget"]
+    }
+  ]
+}

@@ -32,7 +32,7 @@ function withOneService(level: Level): { level: Level; designs: Design[] } {
 }
 
 describe('one named service behaves like the single-service engine', () => {
-  const plain = LEVELS.filter((level) => !level.workload.data && !level.workload.payments && (level.workload.media?.share ?? 0) < 1);
+  const plain = LEVELS.filter((level) => !level.workload.services && !level.workload.data && !level.workload.payments && (level.workload.media?.share ?? 0) < 1);
   it.each(plain.map((level) => [level.id, level] as const))('%s', (_, level) => {
     const { level: converted, designs } = withOneService(level);
     const originals = [...level.solutions, ...level.antiSolutions].map((s) => s.design);

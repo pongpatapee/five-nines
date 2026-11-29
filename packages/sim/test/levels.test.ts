@@ -34,7 +34,7 @@ describe('level catalogue', () => {
 
   it('ends a chapter on its capstone, when it has one', () => {
     const withCapstone = CHAPTERS.filter((chapter) => chapter.capstoneId !== undefined);
-    expect(withCapstone.map((chapter) => chapter.id)).toEqual(['getting-online', 'worldwide']);
+    expect(withCapstone.map((chapter) => chapter.id)).toEqual(['getting-online', 'worldwide', 'breaking-up', 'dependencies', 'platform']);
     for (const chapter of withCapstone) {
       expect(chapter.levelIds.at(-1)).toBe(chapter.capstoneId);
       expect(isCapstone(CHAPTERS, chapter.capstoneId!)).toBe(true);

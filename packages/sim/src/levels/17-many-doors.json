@@ -1,0 +1,156 @@
+{
+  "id": "17-many-doors",
+  "title": "Many Doors",
+  "concept": "Size each service for its own load",
+  "briefing": [
+    "Three teams, three services, one front door. At the peak, 2,000 requests a second: 70% pages (5 ms of CPU each), 20% searches (40 ms), 10% photo uploads that make thumbnails (100 ms).",
+    "Pages and searches must answer within 250 ms (p99); an upload within a second. Each service runs on its own servers, behind one API gateway.",
+    "The budget is $2,400 a month: enough for what each service needs, not for giving every team the biggest machines."
+  ],
+  "debrief": [
+    "Pages need 7 vCPUs, searches 16, thumbnails 20. Sized alike, one group idles while another drowns, or the bill doubles.",
+    "Split up, each service gets the machines its own traffic needs, and scales on its own when that traffic grows.",
+    "In an interview: once services are apart, capacity planning is per service. Multiply each one's share of the traffic by its own cost."
+  ],
+  "components": ["appServer", "loadBalancer", "apiGateway"],
+  "durationSec": 180,
+  "seed": 1717,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 800 },
+      { "atSec": 20, "rps": 2000 },
+      { "atSec": 180, "rps": 2000 }
+    ],
+    "services": [
+      { "id": "pages", "label": "pages", "cpuMs": 5 },
+      { "id": "search", "label": "search", "cpuMs": 40 },
+      { "id": "thumbs", "label": "thumbnails", "cpuMs": 100 }
+    ],
+    "classes": [
+      { "id": "pages", "label": "pages", "path": "/", "share": 0.7, "entry": "pages" },
+      { "id": "searches", "label": "searches", "path": "/search", "share": 0.2, "entry": "search" },
+      { "id": "uploads", "label": "uploads", "path": "/upload", "share": 0.1, "entry": "thumbs", "p99Ms": 1000 }
+    ]
+  },
+  "events": [],
+  "requirements": { "p99Ms": 250, "budgetUsdPerMonth": 2400 },
+  "estimate": { "quantity": "serviceVcpusAtPeak", "service": "thumbs", "answer": 20 },
+  "solutions": [
+    {
+      "name": "Each service its own size",
+      "explanation": "One extra-large server for pages, three large for search, two extra-large for thumbnails: each group about two-thirds busy.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "pages", "kind": "appServer", "size": "xlarge", "instances": 1, "services": ["pages"] },
+          { "id": "lb-search", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "search", "kind": "appServer", "size": "large", "instances": 3, "services": ["search"] },
+          { "id": "lb-thumbs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "thumbs", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["thumbs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "pages" },
+          { "from": "gateway", "to": "lb-search" },
+          { "from": "lb-search", "to": "search" },
+          { "from": "gateway", "to": "lb-thumbs" },
+          { "from": "lb-thumbs", "to": "thumbs" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "All large, counted per service",
+      "explanation": "One machine size everywhere still works if each group gets its own count: two for pages, three for search, four for thumbnails.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "lb-pages", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "pages", "kind": "appServer", "size": "large", "instances": 2, "services": ["pages"] },
+          { "id": "lb-search", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "search", "kind": "appServer", "size": "large", "instances": 3, "services": ["search"] },
+          { "id": "lb-thumbs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "thumbs", "kind": "appServer", "size": "large", "instances": 4, "services": ["thumbs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "lb-pages" },
+          { "from": "lb-pages", "to": "pages" },
+          { "from": "gateway", "to": "lb-search" },
+          { "from": "lb-search", "to": "search" },
+          { "from": "gateway", "to": "lb-thumbs" },
+          { "from": "lb-thumbs", "to": "thumbs" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "Biggest machines for every team",
+      "explanation": "Two extra-large servers per service: everything is fast, and the bill is $3,045.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "lb-pages", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "pages", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["pages"] },
+          { "id": "lb-search", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "search", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["search"] },
+          { "id": "lb-thumbs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "thumbs", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["thumbs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "lb-pages" },
+          { "from": "lb-pages", "to": "pages" },
+          { "from": "gateway", "to": "lb-search" },
+          { "from": "lb-search", "to": "search" },
+          { "from": "gateway", "to": "lb-thumbs" },
+          { "from": "lb-thumbs", "to": "thumbs" }
+        ]
+      },
+      "expectedFailure": ["budget"]
+    },
+    {
+      "name": "Two large each",
+      "explanation": "An even split: pages idle at 44%, while search (16 vCPUs of work on 16) and thumbnails (20 on 16) fall over.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "lb-pages", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "pages", "kind": "appServer", "size": "large", "instances": 2, "services": ["pages"] },
+          { "id": "lb-search", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "search", "kind": "appServer", "size": "large", "instances": 2, "services": ["search"] },
+          { "id": "lb-thumbs", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "thumbs", "kind": "appServer", "size": "large", "instances": 2, "services": ["thumbs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "lb-pages" },
+          { "from": "lb-pages", "to": "pages" },
+          { "from": "gateway", "to": "lb-search" },
+          { "from": "lb-search", "to": "search" },
+          { "from": "gateway", "to": "lb-thumbs" },
+          { "from": "lb-thumbs", "to": "thumbs" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    },
+    {
+      "name": "Everything on one group",
+      "explanation": "One program for all three isn't on the table here: each team ships its own service.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "app", "kind": "appServer", "size": "xlarge", "instances": 3, "services": ["pages", "search", "thumbs"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "app" }
+        ]
+      },
+      "expectedFailure": "invalid"
+    }
+  ]
+}

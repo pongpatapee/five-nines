@@ -609,7 +609,7 @@ class Simulation {
     for (const [nodeId, states] of this.instances) {
       if (this.regions.get(nodeId) !== busiest) continue;
       for (const state of states) {
-        this.fail(nodeId, 'region_down', state.backlog, atSec);
+        this.fail(nodeId, 'region_down', this.countedBacklog(nodeId, state), atSec);
         state.backlog = 0;
       }
     }
@@ -625,7 +625,7 @@ class Simulation {
       for (const [index, state] of states.entries()) {
         if (!state.up) continue;
         state.up = false;
-        this.fail(nodeId, 'instance_down', state.backlog, atSec);
+        this.fail(nodeId, 'instance_down', this.countedBacklog(nodeId, state), atSec);
         state.backlog = 0;
         this.log.push({
           atSec,
@@ -655,7 +655,7 @@ class Simulation {
     const { nodeId, index, state } = busiest;
     state.up = false;
     // Requests queued on the instance die with it.
-    this.fail(nodeId, 'instance_down', state.backlog, atSec);
+    this.fail(nodeId, 'instance_down', this.countedBacklog(nodeId, state), atSec);
     state.backlog = 0;
     this.log.push({
       atSec,
@@ -1019,6 +1019,11 @@ class Simulation {
   }
 
   // --- Bookkeeping -----------------------------------------------------------
+
+  /** Requests queued on an instance that count toward availability: all of them, unless some are best effort. */
+  private countedBacklog(nodeId: string, state: InstanceState): number {
+    return state.backlog * (this.services?.countedShare(nodeId) ?? 1);
+  }
 
   private isUp(target: { nodeId: string; index: number }): boolean {
     return this.instances.get(target.nodeId)![target.index]!.up && !this.isDark(target.nodeId);

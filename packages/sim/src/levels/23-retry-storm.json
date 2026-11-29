@@ -1,0 +1,317 @@
+{
+  "id": "23-retry-storm",
+  "title": "Retry Storm",
+  "concept": "Retries: they fix flaky calls, and can bury the service they retry",
+  "briefing": [
+    "The feed (5 ms) loads posts from the posts service (14 ms) on every page. Posts is flaky: one call in 200 fails for no reason. 1,000 pages a second; posts runs near its limit, at about 88%.",
+    "Retrying a failed call fixes the flakiness. But a retry is another call, and a call the feed gave up on at its timeout is still worked on to the end.",
+    "Set the feed's call timeout and retries. Pages must answer within 250 ms (p99). A retry budget caps retries at 10% of calls."
+  ],
+  "debrief": [
+    "Without retries, 0.5% of pages fail. With a 50 ms timeout, ordinary slow calls time out too; each is sent again while the first copy still runs, posts tips past its limit, and then every call times out and is sent four times. It never recovers.",
+    "With a timeout above the callee's normal p99, only real failures are retried: half a percent more calls, and the flakiness is gone.",
+    "In an interview: set timeouts from the callee's measured latency, retry with a cap (a retry budget or a circuit breaker) and backoff with jitter. Retries on an overloaded service make it worse."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer"
+  ],
+  "durationSec": 180,
+  "seed": 2323,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 400
+      },
+      {
+        "atSec": 20,
+        "rps": 1000
+      },
+      {
+        "atSec": 180,
+        "rps": 1000
+      }
+    ],
+    "services": [
+      {
+        "id": "feed",
+        "label": "feed",
+        "cpuMs": 5,
+        "calls": [
+          {
+            "service": "posts"
+          }
+        ]
+      },
+      {
+        "id": "posts",
+        "label": "posts",
+        "cpuMs": 14,
+        "errorRate": 0.005
+      }
+    ],
+    "classes": [
+      {
+        "id": "feeds",
+        "label": "feeds",
+        "path": "/",
+        "share": 1,
+        "entry": "feed"
+      }
+    ]
+  },
+  "events": [],
+  "requirements": {
+    "p99Ms": 250,
+    "budgetUsdPerMonth": 1300
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "posts",
+    "answer": 14
+  },
+  "solutions": [
+    {
+      "name": "Sane timeout, budgeted retries",
+      "explanation": "A 250 ms timeout, well above a posts call's usual time, and two retries capped at 10% of calls: the flaky calls succeed on a retry.",
+      "design": {
+        "nodes": [
+          {
+            "id": "lb",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "callTimeoutMs": 250,
+            "retries": 2,
+            "retryBudget": true
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "One retry, no timeout",
+      "explanation": "Retrying only what actually fails, once, is enough here: 1 in 40,000 calls fails twice.",
+      "design": {
+        "nodes": [
+          {
+            "id": "lb",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "retries": 1
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          }
+        ]
+      },
+      "expectedGrade": "star"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "No retries",
+      "explanation": "One call in 200 fails, and so does its page: 99.5%.",
+      "design": {
+        "nodes": [
+          {
+            "id": "lb",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    },
+    {
+      "name": "Three retries at 50 ms",
+      "explanation": "Ordinary slow calls time out and are sent again, posts tips over, and the storm never ends.",
+      "design": {
+        "nodes": [
+          {
+            "id": "lb",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "callTimeoutMs": 50,
+            "retries": 3
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    }
+  ]
+}

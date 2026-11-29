@@ -197,25 +197,31 @@ function waitMoments(tick: StationTick, timeoutSec: number): { meanMs: number; m
   let e1 = pNone * b;
   let e2 = pNone * b * b;
   if (pWait > 0) {
-    // The random wait is exponential at the decay rate, truncated at the timeout (uniform when the rate is 0).
-    const theta = tick.decayRate;
-    const steps = 48;
-    const dx = timeoutSec / steps;
-    let norm = 0;
-    let m1 = 0;
-    let m2 = 0;
-    for (let k = 0; k < steps; k++) {
-      const x = (k + 0.5) * dx;
-      const density = theta > 0 ? Math.exp(-theta * x) : 1;
-      const w = Math.max(b, x);
-      norm += density;
-      m1 += density * w;
-      m2 += density * w * w;
-    }
-    e1 += pWait * (m1 / norm);
-    e2 += pWait * (m2 / norm);
+    const wait = maxWithTruncatedExponential(b, tick.decayRate, timeoutSec);
+    e1 += pWait * wait.m1;
+    e2 += pWait * wait.m2;
   }
   return { meanMs: e1 * 1000, m2Ms2: e2 * 1e6 };
+}
+
+/**
+ * Mean and second moment of max(b, X), X exponential at rate θ truncated to [0, T] (uniform when θ is 0): a waiting
+ * request's wait, as `probeWait` samples it.
+ */
+function maxWithTruncatedExponential(b: number, theta: number, T: number): { m1: number; m2: number } {
+  if (b >= T) return { m1: b, m2: b * b };
+  if (!(theta * T > 1e-9)) {
+    // Uniform on [0, T].
+    const below = b / T;
+    return { m1: below * b + (T * T - b * b) / (2 * T), m2: below * b * b + (T ** 3 - b ** 3) / (3 * T) };
+  }
+  const z = -Math.expm1(-theta * T);
+  const eb = Math.exp(-theta * b);
+  const eT = Math.exp(-theta * T);
+  const below = -Math.expm1(-theta * b) / z;
+  const above1 = ((b + 1 / theta) * eb - (T + 1 / theta) * eT) / z;
+  const above2 = ((b * b + (2 * b) / theta + 2 / theta ** 2) * eb - (T * T + (2 * T) / theta + 2 / theta ** 2) * eT) / z;
+  return { m1: below * b + above1, m2: below * b * b + above2 };
 }
 
 // ---------------------------------------------------------------------------- nodes
@@ -1101,6 +1107,19 @@ export class ServiceTier {
     if (!app) return null;
     const busiest = app.inFlight.indexOf(Math.max(...app.inFlight));
     return { inFlight: app.inFlight[busiest] ?? 0, limit: inFlightLimit(app.spec, app.vcpu), saturatedShare: app.saturated[busiest] ?? 0 };
+  }
+
+  /** The share of the calls reaching an app server last tick that came from counted classes. */
+  countedShare(nodeId: string): number {
+    const app = this.apps.get(nodeId);
+    if (!app) return 1;
+    let total = 0;
+    let counted = 0;
+    for (const [service, arrivals] of app.arrivals) {
+      total += arrivals.reduce((sum, rps) => sum + rps, 0);
+      counted += app.counted.get(service)!.reduce((sum, rps) => sum + rps, 0);
+    }
+    return total > 0 ? counted / total : 1;
   }
 
   edges(): ReadonlyMap<string, EdgeFrame> {

@@ -1,0 +1,110 @@
+{
+  "id": "16-the-monolith",
+  "title": "The Monolith",
+  "concept": "Fault isolation: one service's crash shouldn't take the rest",
+  "briefing": [
+    "Everything App is one program: the pages (10 ms of CPU each) and the CSV export (50 ms) run on the same servers. 1,000 requests a second at the peak; 5% are exports.",
+    "At 0:60 a customer uploads a cursed spreadsheet and the export code crashes whatever runs it, for good. Exports are best effort: nobody promised them. Pages must stay up.",
+    "An API gateway sends each path to its own servers: /export to one group, everything else to another."
+  ],
+  "debrief": [
+    "In one program, the export bug takes the pages down with it: every server runs the export code, so every server crashes. More servers just crash together.",
+    "Split out, the crash stays in its own group. Pages never notice; exports are down, and that was allowed.",
+    "In an interview: split services along failure boundaries, so a bug or a hot spot in one can't take the others. Isolate what is risky or optional."
+  ],
+  "components": ["appServer", "loadBalancer", "apiGateway"],
+  "durationSec": 180,
+  "seed": 1616,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 400 },
+      { "atSec": 20, "rps": 1000 },
+      { "atSec": 180, "rps": 1000 }
+    ],
+    "services": [
+      { "id": "pages", "label": "pages", "cpuMs": 10 },
+      { "id": "export", "label": "CSV export", "cpuMs": 50 }
+    ],
+    "classes": [
+      { "id": "pages", "label": "pages", "path": "/", "share": 0.95, "entry": "pages" },
+      { "id": "exports", "label": "exports", "path": "/export", "share": 0.05, "entry": "export", "bestEffort": true }
+    ],
+    "monolith": true
+  },
+  "events": [{ "atSec": 60, "kind": "serviceCrash", "service": "export", "label": "a cursed spreadsheet" }],
+  "requirements": { "p99Ms": 100, "budgetUsdPerMonth": 800 },
+  "estimate": { "quantity": "serviceVcpusAtPeak", "service": "pages", "answer": 9.5 },
+  "solutions": [
+    {
+      "name": "Gateway, pages and export apart",
+      "explanation": "The gateway sends /export to one medium server and every page to two large ones. The crash takes the export server; the pages keep going.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "lb-pages", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "pages", "kind": "appServer", "size": "large", "instances": 2, "services": ["pages"] },
+          { "id": "export", "kind": "appServer", "size": "medium", "instances": 1, "services": ["export"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "lb-pages" },
+          { "from": "lb-pages", "to": "pages" },
+          { "from": "gateway", "to": "export" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "One big pages server",
+      "explanation": "One extra-large server for the pages is cheaper than two large ones and has the room. Nothing else crashes here, so it's enough.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "pages", "kind": "appServer", "size": "xlarge", "instances": 1, "services": ["pages"] },
+          { "id": "export", "kind": "appServer", "size": "small", "instances": 1, "services": ["export"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "pages" },
+          { "from": "gateway", "to": "export" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "One program on three servers",
+      "explanation": "Every server runs both, so the export bug crashes all three at 0:60. Pages fail for the rest of the run.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "app", "kind": "appServer", "size": "large", "instances": 3, "services": ["pages", "export"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "app" }
+        ]
+      },
+      "expectedFailure": ["availability"]
+    },
+    {
+      "name": "Split, but pages too small",
+      "explanation": "One medium server for the pages: 9.5 vCPUs of work on 4. Isolation doesn't help a group that can't keep up.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "pages", "kind": "appServer", "size": "medium", "instances": 1, "services": ["pages"] },
+          { "id": "export", "kind": "appServer", "size": "small", "instances": 1, "services": ["export"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "pages" },
+          { "from": "gateway", "to": "export" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    }
+  ]
+}

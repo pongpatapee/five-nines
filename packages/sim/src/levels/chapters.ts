@@ -8,6 +8,8 @@ import { LEVELS } from './index.ts';
 export interface Chapter {
   id: string;
   title: string;
+  /** The saga it belongs to (`SAGAS`). Unset means the first. */
+  saga?: SagaId;
   /** Level ids in play order. Empty for a chapter that isn't written yet. */
   levelIds: readonly string[];
   /**
@@ -40,7 +42,55 @@ export const CHAPTERS: readonly Chapter[] = checkChapters([
     levelIds: ['12-around-the-world', '13-closer-to-home', '14-lights-out', '15-everything-tube'],
     capstoneId: '15-everything-tube',
   },
+  {
+    id: 'breaking-up',
+    title: 'Breaking Up',
+    saga: 2,
+    levelIds: ['16-the-monolith', '17-many-doors', '18-chatty-services', '19-everything-app'],
+    capstoneId: '19-everything-app',
+  },
+  {
+    id: 'dependencies',
+    title: 'Dependencies',
+    saga: 2,
+    levelIds: ['20-slow-lane', '21-single-sign-on', '22-fan-out', '23-retry-storm', '24-everything-feed'],
+    capstoneId: '24-everything-feed',
+  },
+  {
+    id: 'platform',
+    title: 'Platform',
+    saga: 2,
+    levelIds: ['25-rate-limited', '26-hot-profiles', '27-background-jobs', '28-everything-api'],
+    capstoneId: '28-everything-api',
+  },
 ]);
+
+export type SagaId = 1 | 2;
+
+/**
+ * The campaign's two halves. Saga 1 grows one app from its first server to worldwide; Saga 2 splits it into teams and
+ * services. A saga opens when the one before it is finished: its last chapter's capstone passed (`unlockedBy`).
+ */
+export interface Saga {
+  id: SagaId;
+  title: string;
+  /** The level whose pass opens this saga. Unset for the first. */
+  unlockedBy?: string;
+}
+
+export const SAGAS: readonly Saga[] = [
+  { id: 1, title: 'Saga 1' },
+  { id: 2, title: 'Saga 2', unlockedBy: '15-everything-tube' },
+];
+
+export function sagaOf(chapter: Pick<Chapter, 'saga'>): SagaId {
+  return chapter.saga ?? 1;
+}
+
+/** A saga's chapters, in order. */
+export function sagaChapters(chapters: readonly Chapter[], saga: SagaId): Chapter[] {
+  return chapters.filter((chapter) => sagaOf(chapter) === saga);
+}
 
 /** Whether a chapter has playable levels. */
 export function isWritten(chapter: Chapter): boolean {
