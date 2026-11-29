@@ -24,6 +24,12 @@ export interface NodeShellProps {
 }
 
 /**
+ * The cards stacked behind a node standing for several machines. The canvas measures them: they are drawn outside the
+ * node's box, and nodes moved apart during a run must clear them too.
+ */
+export const STACK_CARD_SELECTOR = '.design-node__stack-card';
+
+/**
  * How busy a node's busiest up machine is in this playback second; `Infinity` when every machine is down. Undefined
  * for kinds whose machines aren't measured that way (load balancers, queues, the provider) or with nothing reported.
  */

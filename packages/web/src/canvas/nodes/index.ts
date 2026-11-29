@@ -17,6 +17,8 @@ import { QueueNode } from './QueueNode.tsx';
 import { ReadReplicasNode } from './ReadReplicasNode.tsx';
 import { ShardsNode } from './ShardsNode.tsx';
 
+export { STACK_CARD_SELECTOR } from './NodeShell.tsx';
+
 const COMPONENT_NODES = {
   appServer: AppServerNode,
   loadBalancer: LoadBalancerNode,
