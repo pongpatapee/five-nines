@@ -1,17 +1,18 @@
 /**
- * Chapters 1 and 4's budgets (docs/design.md, "Word budgets"): the player should reach the canvas and press Run within
- * seconds, so every piece of text on the way is short. Measured from what the game actually shows: the briefing card
- * as rendered (outside "more", without the numbers drawn), the all-hands bubbles, the mentor's callout on every known
- * wrong answer, and the debrief. Later chapters may keep their longer copy. The title page the game opens on is held to
- * the same spirit: a glance at the world, then one way on; so is the staff ID on the contents page.
+ * The word budgets (docs/design.md, "Word budgets"): the player should take in the story in a few clicks and reach the
+ * canvas, so every piece of text on the way is short. Measured from what the game actually shows: every level's
+ * briefing cutscene, beat by beat, and its sidebar card (without the numbers drawn); chapter 1's all-hands bubbles,
+ * the mentor's callout on every known wrong answer, and the debrief. The title page the game opens on is held to the
+ * same spirit: a glance at the world, then one way on; so is the staff ID on the contents page.
  */
 import { PROFILE_CARD } from '../src/theme/notebook/story.ts';
-import { CHAPTERS, evaluateDesign, getLevel, levelNumbers, type Grade, type Level } from '@five-nines/sim';
+import { CHAPTERS, evaluateDesign, getLevel, LEVELS, levelNumbers, type Grade, type Level } from '@five-nines/sim';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { campaignState, career, nextChapterTarget } from '../src/screens/campaign.ts';
-import { BriefingCard, build, cast, ComponentIntro, failureStory, ProfileCard, story, TitlePage } from '../src/theme/index.ts';
+import { Briefing, BriefingCard, build, cast, ComponentIntro, failureStory, ProfileCard, story, TitlePage, type BriefingBeat } from '../src/theme/index.ts';
+import { briefingBeats } from '../src/screens/briefing.ts';
 import { INTRO_COPY } from '../src/theme/notebook/ComponentIntro.tsx';
 import { introDiagram } from '../src/guide/intro.ts';
 import { ComponentKindSchema } from '@five-nines/sim';
@@ -22,7 +23,8 @@ const words = (text: string) => text.split(/\s+/).filter((token) => /[\p{L}\p{N}
 const BUDGET = {
   chad: 20,
   goal: 20,
-  beforeMore: 60,
+  sidebar: 30,
+  beat: 30,
   allHands: 45,
   callout: 25,
   debriefBullets: 3,
@@ -36,26 +38,93 @@ const BUDGET = {
 
 const memoOf = (level: Level) => story.memo(level.id, levelNumbers(level))!;
 
-/** The briefing card's visible words: rendered, minus "more", the numbers drawn, and text only screen readers get. */
-function visibleBeforeMore(level: Level): string {
+/** The sidebar card's visible words: rendered, without the numbers drawn or text only screen readers get. */
+function sidebarWords(level: Level): string {
   const html = renderToStaticMarkup(
     createElement(BriefingCard, {
-      memo: memoOf(level),
+      goal: memoOf(level).goal,
       numbers: levelNumbers(level),
       traffic: level.workload.traffic,
-      challenge: level.estimate ? createElement('button', null, cast.mentorEstimate.challenge) : null,
-      more: null,
+      actions: [
+        level.estimate ? createElement('button', { key: 'napkin' }, cast.mentorEstimate.challenge) : null,
+        createElement('button', { key: 'replay' }, story.words.briefing.replay),
+      ],
     }),
   );
   return html
-    .replace(/<details[\s\S]*<\/details>/, ' ')
     .replace(/<section class="numbers-card"[\s\S]*?<\/section>/, ' ')
     .replace(/<span class="visually-hidden">[^<]*<\/span>/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&[a-z#0-9]+;/gi, "'");
 }
 
-/** Chapters 1 and 4 open the game and its last stretch, so both are held to the budgets. */
+/** The words a beat says, the cast's and the narration's: everything but the numbers and requirements drawn from data. */
+function beatWords(beat: BriefingBeat): string {
+  switch (beat.kind) {
+    case 'hype':
+    case 'numbers':
+      return beat.text;
+    case 'situation':
+      return [beat.text, beat.sticky?.text].filter(Boolean).join(' ');
+    case 'problem':
+      return [beat.text, beat.trouble].filter(Boolean).join(' ');
+    case 'goal':
+      return [beat.text, beat.boss].filter(Boolean).join(' ');
+    case 'tool':
+      // The introduction card has its own budget, below.
+      return '';
+  }
+}
+
+const ALL_LEVELS = LEVELS.map((level) => [level.id, level] as const);
+
+describe("every level's briefing cutscene and sidebar", () => {
+  it.each(ALL_LEVELS)(`%s: every beat says at most ${BUDGET.beat} words`, (_, level) => {
+    const beats = briefingBeats(level, {});
+    for (const beat of beats) expect(words(beatWords(beat)), `${beat.kind}: ${beatWords(beat)}`).toBeLessThanOrEqual(BUDGET.beat);
+  });
+
+  it.each(ALL_LEVELS)(`%s: Chad's line and the goal line are at most ${BUDGET.chad} words each`, (_, level) => {
+    expect(words(memoOf(level).hype)).toBeLessThanOrEqual(BUDGET.chad);
+    expect(memoOf(level).goal).not.toBeNull();
+    expect(words(memoOf(level).goal!)).toBeLessThanOrEqual(BUDGET.goal);
+  });
+
+  it.each(ALL_LEVELS)('%s: draws every beat with its words, and a heading for each', (_, level) => {
+    const beats = briefingBeats(level, {});
+    beats.forEach((beat, index) => {
+      const html = renderToStaticMarkup(
+        createElement(Briefing, {
+          levelLabel: 'Briefing · page 1',
+          title: level.title,
+          product: null,
+          beats,
+          index,
+          numbers: levelNumbers(level),
+          traffic: level.workload.traffic,
+          onBack: () => {},
+          onNext: () => {},
+          onSkip: () => {},
+          headingRef: { current: null },
+        }),
+      );
+      expect(html, beat.kind).toMatch(/<h2[^>]*tabindex="-1"/);
+      const said = beatWords(beat).split(/\s+/)[0]!.replace(/["“”]/g, '');
+      if (said) expect(html, beat.kind).toContain(said.replace("'", '&#x27;'));
+    });
+  });
+
+  it.each(ALL_LEVELS)(`%s: the sidebar shows at most ${BUDGET.sidebar} words beside the numbers drawn`, (_, level) => {
+    const text = sidebarWords(level);
+    expect(text).toContain(memoOf(level).goal!.split(' ')[0]);
+    // The story lives in the cutscene: neither the founder nor the plain briefing is in the sidebar.
+    expect(text).not.toContain(memoOf(level).hype);
+    expect(text).not.toContain(level.briefing[0]!.slice(0, 30));
+    expect(words(text), text).toBeLessThanOrEqual(BUDGET.sidebar);
+  });
+});
+
+/** Chapters 1 and 4 open the game and its last stretch, so their all-hands, callouts and debriefs are held to budgets too. */
 const BUDGETED: readonly (readonly [number, readonly string[]])[] = [
   [1, ['01-hello-traffic', '02-scale-out', '03-pull-the-plug', '11-everything-links']],
   [4, ['12-around-the-world', '13-closer-to-home', '14-lights-out', '15-everything-tube']],
@@ -69,26 +138,10 @@ for (const [number, ids] of BUDGETED) {
       expect(chapter.levelIds).toEqual(ids);
     });
 
-    it.each(levels)(`%s: Chad's line is at most ${BUDGET.chad} words`, (_, level) => {
-      expect(words(memoOf(level).hype)).toBeLessThanOrEqual(BUDGET.chad);
-    });
-
-    it.each(levels)(`%s: has a goal line of at most ${BUDGET.goal} words`, (_, level) => {
-      const goal = memoOf(level).goal;
-      expect(goal).not.toBeNull();
-      expect(words(goal!)).toBeLessThanOrEqual(BUDGET.goal);
-    });
-
     it.each(levels)("%s: Erasmus's translation is one line", (_, level) => {
       const translation = memoOf(level).translation;
       expect(translation.split(/[.!?](?:\s|$)/).filter((s) => s.trim()).length).toBeLessThanOrEqual(2);
       expect(words(translation)).toBeLessThanOrEqual(BUDGET.goal);
-    });
-
-    it.each(levels)(`%s: shows at most ${BUDGET.beforeMore} words before "more"`, (_, level) => {
-      const text = visibleBeforeMore(level);
-      expect(text).toContain(memoOf(level).hype.split(' ')[0]);
-      expect(words(text), text).toBeLessThanOrEqual(BUDGET.beforeMore);
     });
 
     it(`opens with an all-hands of at most ${BUDGET.allHands} words in its bubbles, on one panel`, () => {
@@ -219,10 +272,8 @@ describe("the introduction cards' word budget", () => {
   });
 });
 
-describe("the canvas hints' word budget", () => {
-  it('teaches placing and connecting in one short line each', () => {
-    for (const line of [build.place, build.connect, ...ComponentKindSchema.options.map((kind) => build.armed(kind))]) {
-      expect(words(line), line).toBeLessThanOrEqual(15);
-    }
+describe("the canvas hint's word budget", () => {
+  it('teaches drawing a line in one short line', () => {
+    expect(words(build.connect), build.connect).toBeLessThanOrEqual(15);
   });
 });

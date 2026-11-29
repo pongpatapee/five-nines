@@ -1,81 +1,8 @@
 /*
- * Meeting a component (docs/design.md, "Meeting a component"): an index card taped into the notebook, in the popup
- * that opens as a page introduces a kind (and from the palette's "what's this?"), and the same card's body inside the
- * field guide entry. The wiring diagram is drawn with the canvas nodes' doodles; the new kind wears highlighter.
+ * Meeting a component (docs/design.md, "Meeting a component"): an index card taped into the notebook, as a tool beat
+ * in the briefing cutscene of the page that introduces a kind, and the same card's body in the component bar's side
+ * panel and inside the field guide entry. The wiring diagram is drawn with the canvas nodes' doodles; the new kind wears highlighter.
  */
-
-/* ------------------------------------------------------------------ the popup */
-
-.intro-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  overflow-y: auto;
-  padding: var(--space-8) var(--space-4);
-  background: var(--paper-veil);
-  backdrop-filter: blur(1.5px);
-}
-
-.intro-dialog {
-  display: grid;
-  gap: var(--space-4);
-  width: min(620px, 100%);
-  margin: auto 0;
-}
-
-.intro-dialog__kicker {
-  /* Kept to the left: the card's tape reaches up at its right corner. */
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  padding: 0 var(--space-2);
-  font-family: var(--font-hand);
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  line-height: 1;
-  color: var(--ink);
-}
-
-.intro-dialog__step {
-  font-family: var(--font-note);
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.intro-dialog__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-3);
-}
-
-.intro-dialog__keys {
-  margin-right: auto;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-.intro-dialog .intro-card {
-  animation: intro-card-in 260ms var(--ease) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .intro-dialog .intro-card {
-    animation: none;
-  }
-}
-
-@keyframes intro-card-in {
-  from {
-    opacity: 0;
-    transform: rotate(-2deg) translateY(10px);
-  }
-}
 
 /* ------------------------------------------------------------------ the card */
 

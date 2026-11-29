@@ -34,7 +34,7 @@ describe('level mode state machine', () => {
     expect(fromInvalid.kind).toBe('build');
     expect(fromInvalid.kind === 'build' && fromInvalid.notice).toMatch(/^Can't run yet/);
     const fromCrash = levelModeReducer(evaluating(), { type: 'evaluationFailed', runId: 1, message: 'boom' });
-    expect(fromCrash).toEqual({ kind: 'build', notice: 'The simulation failed: boom' });
+    expect(fromCrash).toEqual({ kind: 'build', notice: 'The simulation failed: boom', framing: 0 });
     expect(levelModeReducer(fromCrash, { type: 'edit' })).toEqual(INITIAL_MODE);
   });
 
@@ -53,5 +53,16 @@ describe('level mode state machine', () => {
     expect(levelModeReducer(INITIAL_MODE, { type: 'edit' })).toBe(INITIAL_MODE);
     expect(levelModeReducer(INITIAL_MODE, { type: 'finished' })).toBe(INITIAL_MODE);
     expect(levelModeReducer(run, { type: 'run', runId: 2, draft })).toBe(run);
+  });
+
+  it('frames a replaced design afresh: each wholesale replacement bumps the framing the editor is keyed by', () => {
+    const loaded = levelModeReducer(INITIAL_MODE, { type: 'designReplaced' });
+    expect(loaded).toEqual({ kind: 'build', notice: null, framing: 1 });
+    // An edit keeps the framing (the player's own viewport stays); another replacement bumps it again.
+    expect(levelModeReducer(loaded, { type: 'edit' })).toBe(loaded);
+    expect(levelModeReducer(loaded, { type: 'designReplaced' })).toMatchObject({ framing: 2 });
+    // From a result's debrief, loading a solution returns to build, framed.
+    const result = levelModeReducer(levelModeReducer(evaluating(), { type: 'evaluated', runId: 1, evaluation: graded }), { type: 'finished' });
+    expect(levelModeReducer(result, { type: 'designReplaced' })).toEqual({ kind: 'build', notice: null, framing: 1 });
   });
 });

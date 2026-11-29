@@ -5,6 +5,7 @@ import { COLUMN_GAP, NODE_HEIGHT, NODE_WIDTH } from '../src/canvas/layout.ts';
 import type { Rect } from '../src/canvas/types.ts';
 import { clampWhole, isTypingTarget } from '../src/editor/config.ts';
 import { issueMarks, runBlocker, sortIssues } from '../src/editor/issues.ts';
+import { showsConnectHint } from '../src/editor/hint.ts';
 import {
   centeredAt,
   findFreeSpot,
@@ -185,5 +186,18 @@ describe('config helpers', () => {
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isTypingTarget({ tagName: 'BUTTON' })).toBe(false);
     expect(isTypingTarget(null)).toBe(false);
+  });
+});
+
+describe("the canvas hint", () => {
+  const app = createNodeSpec('appServer', 'app-1');
+  const placed = addNode(emptyDraft(), app, { x: 300, y: 0 });
+  const wired = connect(placed, { from: CLIENTS_ID, to: 'app-1' });
+
+  it('says how to connect on page 1 only, once something is placed and nothing connected', () => {
+    expect(showsConnectHint('01-hello-traffic', emptyDraft().design)).toBe(false);
+    expect(showsConnectHint('01-hello-traffic', placed.design)).toBe(true);
+    expect(showsConnectHint('01-hello-traffic', wired.design)).toBe(false);
+    for (const level of LEVELS.filter((l) => l.id !== '01-hello-traffic')) expect(showsConnectHint(level.id, placed.design), level.id).toBe(false);
   });
 });

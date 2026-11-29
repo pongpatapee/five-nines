@@ -8,6 +8,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AllHands, BriefingCard, CastLine, cast, numbersText, story, type SceneBeat } from '../src/theme/index.ts';
+import { BRIEFINGS } from '../src/theme/notebook/briefings.ts';
 
 const CASES = LEVELS.map((level) => [level.id, level] as const);
 const WRITTEN = CHAPTERS.filter(isWritten).map((chapter) => [chapter.id, chapter] as const);
@@ -58,6 +59,31 @@ describe('every level', () => {
 
   it.each(CASES)('%s: the memo says no event happens at a particular time', (_, level) => {
     expect(memoOf(level).translation).not.toMatch(/\bat \d|\bafter \d+ ?s\b/);
+  });
+
+  it.each(CASES)('%s has a goal line and a briefing: what is happening and the problem, with no numbers and no times', (_, level) => {
+    expect(memoOf(level).goal).toBeTruthy();
+    const copy = story.briefing(level.id);
+    expect(copy).not.toBeNull();
+    // Only Erasmus states numbers, and his come from the level's data.
+    for (const text of [copy!.situation, copy!.problem, memoOf(level).goal!]) {
+      expect(text, text).not.toMatch(/\d/);
+      expect(text, text).not.toMatch(/\bseconds? in\b|\bminutes? in\b/);
+    }
+  });
+
+  it.each(CASES)("%s: Smudge's warning names the events, never their time", (_, level) => {
+    const trouble = story.trouble(levelNumbers(level));
+    const struck = level.events.length > 0;
+    expect(trouble !== null, level.id).toBe(struck);
+    if (trouble) {
+      expect(trouble).toMatch(/at some point/);
+      expect(trouble).not.toMatch(/\d/);
+    }
+  });
+
+  it('writes briefing copy only for levels that exist', () => {
+    for (const id of Object.keys(BRIEFINGS)) expect(LEVELS.some((level) => level.id === id), id).toBe(true);
   });
 
   it('marks the capstone with the product it launches', () => {
@@ -114,23 +140,15 @@ describe('the story pages', () => {
     expect(html).toContain('On to p.1');
   });
 
-  it('draws a briefing card: the memo, the numbers drawn, and the sticky note behind more', () => {
+  it('draws the briefing sidebar card: the goal line and the numbers drawn, and no story', () => {
     const level = LEVELS.find((l) => l.id === '02-scale-out')!;
     const html = renderToStaticMarkup(
-      createElement(BriefingCard, { memo: memoOf(level), numbers: levelNumbers(level), traffic: level.workload.traffic, more: null }),
+      createElement(BriefingCard, { goal: memoOf(level).goal, numbers: levelNumbers(level), traffic: level.workload.traffic }),
     );
-    expect(html).toContain('Chad Visionary');
-    expect(html).toContain('Bex');
+    expect(html).toContain(memoOf(level).goal!);
     expect(html).toContain('5,000');
-    expect(html).toContain('<details class="brief-card__more">');
-  });
-
-  it('keeps more open for a level whose card has no goal line', () => {
-    const level = LEVELS.find((l) => l.id === '07-the-write-wall')!;
-    expect(memoOf(level).goal).toBeNull();
-    const html = renderToStaticMarkup(
-      createElement(BriefingCard, { memo: memoOf(level), numbers: levelNumbers(level), traffic: level.workload.traffic, more: null }),
-    );
-    expect(html).toContain('<details class="brief-card__more" open="">');
+    expect(html).not.toContain('Chad Visionary');
+    expect(html).not.toContain('Bex');
+    expect(html).not.toContain('<details');
   });
 });

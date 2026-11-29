@@ -240,21 +240,72 @@ export interface Promotion {
 }
 
 /**
- * The words atop a level's briefing card: the founder's hype, the goal, and the mentor's translation of the hype into
- * the numbers. Chapter 1 keeps each to one short line (docs/design.md, "Word budgets").
+ * A level's memo: the founder's hype, the goal, the mentor's translation of the hype into the numbers, and a
+ * coworker's sticky note. The briefing cutscene plays them as beats; the sidebar keeps only the goal (docs/design.md,
+ * "Word budgets").
  */
 export interface LevelMemo {
   /** The founder, in vibes: never a number. */
   hype: string;
-  /**
-   * What to build, in one plain line. Null for a level written before the briefing card: its briefing prose then
-   * stays in view rather than behind "more".
-   */
+  /** What passing means, in one plain line: the sidebar's goal and the cutscene's last beat. Null for a level without one. */
   goal: string | null;
   /** The mentor's margin note: the hype, as the level's numbers. Every figure in it is in the numbers box. */
   translation: string;
-  /** A coworker's sticky note, where one has something to add. Behind "more". */
+  /** A coworker's sticky note, where one has something to add: on the cutscene's situation beat. */
   sticky: { from: string; text: string } | null;
+}
+
+/**
+ * The story a level's briefing cutscene tells between the founder's hype and the numbers: what's happening at the
+ * company, and why the current setup won't hold. Plain words, no numbers (only the mentor states those), each beat at
+ * most about 30 words. A level without it still gets a cutscene, built from its memo and numbers.
+ */
+export interface BriefingCopy {
+  /** What's going on: the product and the story so far. */
+  situation: string;
+  /** Why the current setup won't hold. Events named, never timed. */
+  problem: string;
+}
+
+/**
+ * One beat of a level's briefing cutscene, in the order they play (docs/design.md, "The briefing cutscene"). The game
+ * decides which beats a level gets (`screens/briefing.ts`); the theme draws them.
+ */
+export type BriefingBeat =
+  /** The founder's hype. */
+  | { kind: 'hype'; text: string }
+  /** What's happening, with a coworker's sticky note where there is one. */
+  | { kind: 'situation'; text: string; sticky: { from: string; text: string } | null }
+  /** Why it won't hold: the traffic drawn and the run's events named, with the troublemaker's warning if it strikes. */
+  | { kind: 'problem'; text: string | null; trouble: string | null }
+  /** A component kind met for the first time: its introduction card. */
+  | { kind: 'tool'; component: ComponentKind; diagram: IntroDiagram }
+  /** The mentor's translation into the numbers, with the work per request drawn. */
+  | { kind: 'numbers'; text: string }
+  /** What passing means: the goal line, every requirement, and the boss on the budget. */
+  | { kind: 'goal'; text: string | null; boss: string };
+
+/** Props of the briefing cutscene: the beats, which one is showing, and the ways through. */
+export interface BriefingProps {
+  /** The level's label, above its title: "Briefing · page 2". */
+  levelLabel: string;
+  title: string;
+  /** What the level works on in the story, beside its title (with the capstone's mark, where it is one). */
+  product: ReactNode;
+  beats: readonly BriefingBeat[];
+  /** The beat showing, an index into `beats`. */
+  index: number;
+  numbers: LevelNumbers;
+  /** The level's traffic curve, for the sparkline. */
+  traffic: readonly { atSec: number; rps: number }[];
+  /** The previous beat; never called on the first. */
+  onBack(): void;
+  /** The next beat, or the editor after the last. A click anywhere on the stage calls it too. */
+  onNext(): void;
+  /** Straight to the editor, from any beat. */
+  onSkip(): void;
+  /** Receives the showing beat's heading, so the game can move the focus to it. */
+  headingRef: Ref<HTMLHeadingElement>;
 }
 
 /**
@@ -266,8 +317,12 @@ export interface StoryScript {
   company: string;
   /** What a level works on, beside its title: "Everything Links · waitlist". Null for a level with none. */
   product(levelId: string): string | null;
-  /** The memo atop the level's briefing, worded from its numbers. Null for a level with none. */
+  /** The level's memo, worded from its numbers. Null for a level with none. */
   memo(levelId: string, numbers: LevelNumbers): LevelMemo | null;
+  /** The cutscene's situation and problem for a level. Null for a level without them: its cutscene skips the situation. */
+  briefing(levelId: string): BriefingCopy | null;
+  /** The troublemaker's warning on the problem beat: what will strike, named, never timed. Null for a level with no event. */
+  trouble(numbers: LevelNumbers): string | null;
   /** A chapter's all-hands, by chapter id. Null for a chapter with none. */
   allHands(chapterId: string): AllHandsScene | null;
   /** The player's title before any promotion. */
@@ -286,13 +341,36 @@ export interface StoryScript {
     go: string;
     /** Under it, where it leads: "On to p.1". */
     continueTo(levelLabel: string): string;
-    /** The briefing card's toggle for everything behind it. */
-    more: string;
     /** The heading of the briefing card's goal line. */
     goal: string;
+    /** The briefing cutscene's words: each beat's heading, the controls, and the way back to it. */
+    briefing: BriefingWords;
     /** The heading of the promotion on the results card. */
     promoted: string;
   };
+}
+
+/** The briefing cutscene's fixed words. */
+export interface BriefingWords {
+  /** The cutscene's name, for screen readers: "Briefing". */
+  name: string;
+  /** Above the level's title: "Briefing · page 2". */
+  eyebrow(levelNumber: number): string;
+  /** The heading of each kind of beat. A tool beat's heading names the kind as well. */
+  headings: Readonly<Record<Exclude<BriefingBeat['kind'], 'tool'>, string>>;
+  /** Above a tool beat's card, whose own heading names the kind: "New tool". */
+  tool: string;
+  /** "2 of 6", for the progress row and screen readers. */
+  step(index: number, total: number): string;
+  next: string;
+  back: string;
+  skip: string;
+  /** The last beat's way on: "Start building". */
+  start: string;
+  /** The way back to the cutscene, on the briefing sidebar and the contents card. */
+  replay: string;
+  /** The keyboard help under the controls. */
+  keys: string;
 }
 
 /** Props of the all-hands page. */
@@ -323,19 +401,18 @@ export interface TitlePageProps {
 }
 
 /**
- * Props of the briefing card: the founder's line, the goal and the mentor's margin note, then the numbers as a picture
- * (a sparkline of the traffic, an icon per event, a badge per requirement), then everything else behind "more".
+ * Props of the briefing card, the sidebar's reference while designing: the goal line, then the numbers as a picture
+ * (a sparkline of the traffic, the work per request and the data, an icon per event, a badge per requirement), then the
+ * opt-in napkin challenge and the way back to the cutscene. The story itself lives in the cutscene.
  */
 export interface BriefingCardProps {
-  /** Null for a level with no memo: the card shows the numbers alone. */
-  memo: LevelMemo | null;
+  /** The goal line, or null for a level without one. */
+  goal: string | null;
   numbers: LevelNumbers;
   /** The level's traffic curve, for the sparkline. */
   traffic: readonly { atSec: number; rps: number }[];
-  /** Under the numbers: the opt-in napkin challenge, when the level has one. */
-  challenge?: ReactNode;
-  /** Behind the "more" toggle: the boss's brief, the briefing prose, the full numbers, the reference card. */
-  more: ReactNode;
+  /** Under the numbers: the opt-in napkin challenge, the way to its working, and "Replay briefing". */
+  actions?: ReactNode;
 }
 
 // ---------------------------------------------------------------------------- copy
@@ -448,39 +525,26 @@ export interface ComponentIntroProps {
   /** The wiring, from `introDiagram`: every line one the editor accepts, with `kind` featured. */
   diagram: IntroDiagram;
   /**
-   * `card`: an index card of its own, headed with the component's name (the popup as a page opens). `guide`: inside the
+   * `card`: an index card of its own, headed with the component's name (a tool beat in the briefing cutscene). `guide`: inside the
    * component's field guide entry, which has the heading already. `panel`: in the editor's side panel while the kind
    * is picked on the component bar, under the panel's own heading.
    */
   variant: 'card' | 'guide' | 'panel';
   /** The card's heading id, so a dialog can be labelled by it. `card` only. */
   headingId?: string;
-}
-
-/** The words around the introduction cards: the popup's controls and the palette's "what's this?". */
-export interface ComponentIntroScript {
-  /** Above the card in the popup: "New on this page". */
-  kicker: string;
-  /** "2 of 3", when a page introduces more than one kind. */
-  step(index: number, total: number): string;
-  next: string;
-  back: string;
-  done: string;
+  /** Receives the card's heading, so the briefing cutscene can move the focus to it. `card` only. */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 /**
- * The words around building (docs/design.md, "Build"): the floating component bar, the hints on the canvas that teach
- * a new player to place and connect, and the side panel's controls.
+ * The words around building (docs/design.md, "Build"): the floating component bar, page 1's hint on the canvas that
+ * teaches drawing a line, and the side panel's controls.
  */
 export interface BuildScript {
   /** The component bar's accessible name. */
   toolbar: string;
-  /** On an empty canvas, under the bar: how to place the first component. */
-  place: string;
-  /** Once something is placed but nothing is connected: how to draw a line. */
+  /** On page 1, once something is placed but nothing is connected: how to draw a line. */
   connect: string;
-  /** While a kind is picked: "Click the canvas to place the ALB. Esc cancels." */
-  armed(kind: ComponentKind): string;
   /** The side panel's button that places the picked kind where it fits in the flow (the keyboard way in). */
   addToCanvas: string;
   /** The panel's heading over the design checks when nothing is selected. */
@@ -524,6 +588,8 @@ export interface GradeCardProps {
   failover: FailoverSituation | null;
   onBackToEditor(): void;
   onReplay(): void;
+  /** Plays the level's briefing cutscene again, over the result. */
+  onReplayBriefing(): void;
   /** The solution page (behind a confirm while it costs something). */
   onShowDebrief(): void;
   /** Its button: "Show me the solution" before the level is passed. */
@@ -696,8 +762,10 @@ export interface Theme {
   TitlePage: ComponentType<TitlePageProps>;
   /** A chapter's all-hands, as a page of its own. */
   AllHands: ComponentType<AllHandsProps>;
-  /** The briefing card: the founder's line, the goal, the margin note and the numbers drawn, with the rest behind "more". */
+  /** The briefing card: the sidebar's goal line and the numbers drawn. */
   BriefingCard: ComponentType<BriefingCardProps>;
+  /** A level's briefing cutscene, one beat at a time, over the whole page. */
+  Briefing: ComponentType<BriefingProps>;
   /** A character saying a line. Must name the speaker in text. */
   CastLine: ComponentType<CastLineProps>;
   words: ThemeWords;
@@ -719,9 +787,8 @@ export interface Theme {
   NumbersBox: ComponentType<NumbersBoxProps>;
   /** The field guide: components and concepts met so far, laid open over the page. */
   FieldGuide: ComponentType<FieldGuideProps>;
-  /** A component's introduction card: in the popup as a page opens, from the palette, and inside its guide entry. */
+  /** A component's introduction card: in the briefing cutscene, on the component bar's side panel, and inside its guide entry. */
   ComponentIntro: ComponentType<ComponentIntroProps>;
-  componentIntro: ComponentIntroScript;
   /** The words around building: the component bar, the canvas hints and the side panel. */
   build: BuildScript;
   fieldGuide: FieldGuideScript;

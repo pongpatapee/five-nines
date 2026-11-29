@@ -571,6 +571,20 @@
   color: var(--ink);
 }
 
+/* "Replay briefing": a pen link under the requirements, quieter than the way in. */
+.index-card__briefing {
+  justify-self: start;
+  width: fit-content;
+  font-family: var(--font-note);
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--blue-pen);
+}
+
+.index-card__briefing:hover {
+  text-decoration: underline;
+}
+
 /* "Show page 7 first", on a locked page: a plain button, the yellow one is for playing. */
 .index-card__start--secondary {
   min-height: 52px;
@@ -1209,35 +1223,6 @@
   padding: 0 var(--space-5) var(--space-6) var(--space-4);
 }
 
-.briefing__section {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.briefing__section-title {
-  font-family: var(--font-hand);
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  line-height: 1;
-  color: var(--ink);
-}
-
-.briefing__prose {
-  display: grid;
-  gap: var(--space-2);
-  color: var(--text);
-  line-height: 1.55;
-}
-
-.briefing__boss .cast-line__bubble,
-.briefing__troublemaker .cast-line__bubble {
-  font-size: var(--text-md);
-}
-
-.briefing__troublemaker .cast-line__text {
-  color: var(--red-pen-text);
-}
-
 .spec-list {
   display: grid;
   gap: 0;
@@ -1693,10 +1678,6 @@
   font-size: var(--text-xl);
   font-weight: 700;
   color: var(--red-pen-text);
-}
-
-.briefing__napkin {
-  justify-self: start;
 }
 
 .estimate-card__actions {

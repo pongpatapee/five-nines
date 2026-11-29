@@ -30,6 +30,7 @@ export function GradeCard({
   failover,
   onBackToEditor,
   onReplay,
+  onReplayBriefing,
   onShowDebrief,
   solutionLabel,
   onNextLevel,
@@ -183,6 +184,9 @@ export function GradeCard({
         </button>
         <button type="button" className="btn" onClick={onShowDebrief}>
           {solutionLabel}
+        </button>
+        <button type="button" className="btn btn--ghost" onClick={onReplayBriefing}>
+          {NOTEBOOK_STORY.words.briefing.replay}
         </button>
         {onNextLevel && (
           <button type="button" className="btn btn--primary" onClick={onNextLevel}>
