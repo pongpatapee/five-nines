@@ -17,7 +17,7 @@ export const CHAPTER_LABELS: readonly { wash: ChapterWash; at: XYPoint; tilt: nu
   { wash: 'green', at: { x: 22, y: 30 }, tilt: -1 },
   { wash: 'blue', at: { x: 560, y: 30 }, tilt: 1 },
   { wash: 'peach', at: { x: 290, y: 280 }, tilt: -1 },
-  { wash: 'pink', at: { x: 222, y: 520 }, tilt: 1 },
+  { wash: 'pink', at: { x: 222, y: 497 }, tilt: 1 },
 ];
 
 /** The chapter label's width for a title, in map units. */
