@@ -1128,8 +1128,7 @@
 @media (max-width: 1500px) {
   .topbar__wordmark,
   .topbar__back-hint,
-  .topbar .sound-toggle__label,
-  .topbar .sound-toggle__state {
+  .topbar .sound-toggle__text {
     display: none;
   }
 }

@@ -30,8 +30,15 @@
   color: var(--text);
 }
 
+/*
+ * "Sound" and its state share one span, so the ghost button's wavy underline runs under them as one line rather
+ * than breaking at the flex gap into two.
+ */
+.sound-toggle__text {
+  white-space: nowrap;
+}
+
 .sound-toggle__state {
-  min-width: 2.2em;
   font-weight: 700;
   color: var(--text-muted);
 }
