@@ -1,7 +1,7 @@
 {
   "id": "22-fan-out",
   "title": "Fan-Out",
-  "concept": "Tail latency at scale: a page is as slow as its slowest call",
+  "concept": "Fan-out and tail latency",
   "briefing": [
     "The home page asks five services at once: weather, news, stocks and sports (15 ms each, and optional) and friends (2 ms, required). It answers when the last one does. 300 pages a second.",
     "Each call is usually quick, but one in a hundred is slow, and with five calls a page, the slowest of five is what the user waits for.",

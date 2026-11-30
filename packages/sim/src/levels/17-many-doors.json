@@ -1,7 +1,7 @@
 {
   "id": "17-many-doors",
   "title": "Many Doors",
-  "concept": "Size each service for its own load",
+  "concept": "Sizing each service",
   "briefing": [
     "Three teams, three services, one front door. At the peak, 2,000 requests a second: 70% pages (5 ms of CPU each), 20% searches (40 ms), 10% photo uploads that make thumbnails (100 ms).",
     "Pages and searches must answer within 250 ms (p99); an upload within a second. Each service runs on its own servers, behind one API gateway.",

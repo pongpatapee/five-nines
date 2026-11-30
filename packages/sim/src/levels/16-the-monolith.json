@@ -1,7 +1,7 @@
 {
   "id": "16-the-monolith",
   "title": "The Monolith",
-  "concept": "Fault isolation: one service's crash shouldn't take the rest",
+  "concept": "Fault isolation and the API gateway",
   "briefing": [
     "Everything App is one program: the pages (10 ms of CPU each) and the CSV export (50 ms) run on the same servers. 1,000 requests a second at the peak; 5% are exports.",
     "At some point a customer uploads a cursed spreadsheet and the export code crashes whatever runs it, for good. Exports are best effort: nobody promised them. Pages must stay up.",

@@ -1,7 +1,7 @@
 {
   "id": "24-everything-feed",
   "title": "Everything Feed",
-  "concept": "Capstone: a feed that survives its dependencies",
+  "concept": "Launch day: surviving dependencies",
   "briefing": [
     "Launch day for the Everything Feed: 1,000 pages a second, and a half-minute burst of 2,000. Each page checks the user's token with auth (1 ms), loads posts (14 ms, and one call in 200 fails), then asks recommendations for a box (20 ms, optional).",
     "At some point the busiest auth server crashes. In the burst, recommendations need 40 vCPUs; the budget buys 32.",

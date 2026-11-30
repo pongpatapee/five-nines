@@ -1,7 +1,7 @@
 {
   "id": "23-retry-storm",
   "title": "Retry Storm",
-  "concept": "Retries: they fix flaky calls, and can bury the service they retry",
+  "concept": "Retries and retry budgets",
   "briefing": [
     "The feed (5 ms) loads posts from the posts service (14 ms) on every page. Posts is flaky: one call in 200 fails for no reason. 1,000 pages a second; posts runs near its limit, at about 88%.",
     "Retrying a failed call fixes the flakiness. But a retry is another call, and a call the feed gave up on at its timeout is still worked on to the end.",

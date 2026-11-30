@@ -1,7 +1,7 @@
 {
   "id": "25-rate-limited",
   "title": "Rate Limited",
-  "concept": "Rate limiting: protect a shared service from one caller",
+  "concept": "Rate limiting",
   "briefing": [
     "Everything API opens search to partners. 2,000 requests a second: 60% pages (5 ms), 30% user searches (20 ms) and 10% searches by partners' bots, which nobody promised anything.",
     "At some point a partner's scraper goes wild: bot traffic ×10 for a minute. Bots and users share the search servers. User searches must answer within 300 ms, pages within 100 ms (p99).",

@@ -1,7 +1,7 @@
 {
   "id": "20-slow-lane",
   "title": "Slow Lane",
-  "concept": "Timeouts and fallbacks: don't wait forever on what you can live without",
+  "concept": "Timeouts and fallbacks",
   "briefing": [
     "The Everything Feed (5 ms a page) asks the recommendations service for a 'you might like' box (20 ms a call). 1,000 pages a second, with a 30-second burst of 3,000 somewhere in the run.",
     "Recommendations are nice to have: a feed without them is still a feed. But a server only has so many slots for requests in flight (25 per vCPU), and a request waiting on recommendations holds one.",

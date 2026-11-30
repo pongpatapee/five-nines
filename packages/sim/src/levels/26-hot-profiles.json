@@ -1,7 +1,7 @@
 {
   "id": "26-hot-profiles",
   "title": "Hot Profiles",
-  "concept": "Cache a service's answers beside its callers",
+  "concept": "Caching a service's answers",
   "briefing": [
     "Every feed page (5 ms) shows five authors, and asks the profiles service for each one (10 ms a call). 1,000 pages a second: 5,000 profile calls.",
     "Profiles barely change, and a few authors are on everyone's feed: 100,000 profiles, the most popular read far more than the rest. Each is 2 KB.",

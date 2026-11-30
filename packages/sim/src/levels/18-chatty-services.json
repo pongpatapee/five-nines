@@ -1,7 +1,7 @@
 {
   "id": "18-chatty-services",
   "title": "Chatty Services",
-  "concept": "Calls across the network cost time; keep chatty pairs together",
+  "concept": "The cost of a network call",
   "briefing": [
     "Every feed page shows 20 items, and the feed asks the prices service for each one in turn: 20 calls a page, 1 ms of CPU each. 1,000 requests a second at the peak; 80% are feeds, 20% account pages.",
     "A call to another server costs a few milliseconds of network and load balancer before any work starts. In the same program, it costs nothing.",

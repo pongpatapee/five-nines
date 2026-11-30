@@ -1,7 +1,7 @@
 {
   "id": "19-everything-app",
   "title": "Everything App",
-  "concept": "Capstone: draw the service lines",
+  "concept": "Launch day: drawing service lines",
   "briefing": [
     "Launch day for the Everything App. 2,000 requests a second at the peak: 75% pages, 20% searches, 5% CSV exports.",
     "A page takes 5 ms and asks prices about 10 items (1 ms each). A search takes 30 ms and must answer within 250 ms; pages within 60 ms (p99). Exports take 50 ms, are best effort, and at some point their code crashes.",
