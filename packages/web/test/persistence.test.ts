@@ -51,6 +51,7 @@ describe('persistence', () => {
       stashedDrafts: { '03-pull-the-plug': draft },
       seenAllHands: { 'getting-online': true as const },
       metComponents: { loadBalancer: true as const, database: true as const },
+      seenBriefings: { '01-hello-traffic': true as const, '02-scale-out': true as const },
     };
     expect(writeSave(storage, save)).toBe(true);
     expect(storage.data.has(STORAGE_KEY)).toBe(true);
@@ -58,7 +59,7 @@ describe('persistence', () => {
   });
 
   it('starts empty when nothing is stored, storage is missing, or it throws', () => {
-    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} };
+    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {}, seenBriefings: {} };
     expect(loadSave(new MemoryStorage())).toEqual(empty);
     expect(loadSave(null)).toEqual(empty);
     expect(loadSave(throwingStorage)).toEqual(empty);
@@ -67,7 +68,7 @@ describe('persistence', () => {
   });
 
   it('ignores malformed JSON and versions it does not know', () => {
-    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} };
+    const empty = { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {}, seenBriefings: {} };
     expect(parseSave('{not json')).toEqual(empty);
     expect(parseSave(JSON.stringify({ version: SAVE_VERSION + 1, drafts: { x: draft } }))).toEqual(empty);
     expect(parseSave(JSON.stringify({ version: 0, drafts: { x: draft } }))).toEqual(empty);
@@ -93,6 +94,8 @@ describe('persistence', () => {
       seenAllHands: {},
       // Page 1 was passed, so its app server was met there.
       metComponents: { appServer: true },
+      // Both pages have a grade, so both count as briefed.
+      seenBriefings: { '01-hello-traffic': true, '02-scale-out': true },
     });
     // Written back as the current version.
     expect(JSON.parse(serializeSave(parseSave(v1))).version).toBe(SAVE_VERSION);
@@ -118,6 +121,7 @@ describe('persistence', () => {
       stashedDrafts: {},
       seenAllHands: {},
       metComponents: { appServer: true },
+      seenBriefings: { '01-hello-traffic': true, '03-pull-the-plug': true },
     });
     const written = JSON.parse(serializeSave(parseSave(JSON.stringify(v2))));
     expect(written.version).toBe(SAVE_VERSION);
@@ -137,7 +141,12 @@ describe('persistence', () => {
       seenAllHands: { 'getting-online': true },
     };
     const { seenAllHands: _ignored, version: _version, ...kept } = v3;
-    expect(parseSave(JSON.stringify(v3))).toEqual({ ...kept, seenAllHands: {}, metComponents: { appServer: true } });
+    expect(parseSave(JSON.stringify(v3))).toEqual({
+      ...kept,
+      seenAllHands: {},
+      metComponents: { appServer: true },
+      seenBriefings: { '01-hello-traffic': true },
+    });
     expect(JSON.parse(serializeSave(parseSave(JSON.stringify(v3)))).version).toBe(SAVE_VERSION);
   });
 
@@ -156,13 +165,17 @@ describe('persistence', () => {
       metComponents: { shards: true },
     };
     const { metComponents: _ignored, version: _version, ...kept } = v4;
-    expect(parseSave(JSON.stringify(v4))).toEqual({ ...kept, metComponents: { appServer: true, loadBalancer: true, database: true } });
+    expect(parseSave(JSON.stringify(v4))).toEqual({
+      ...kept,
+      metComponents: { appServer: true, loadBalancer: true, database: true },
+      seenBriefings: Object.fromEntries(Object.keys(v4.bestGrades).map((id) => [id, true])),
+    });
     expect(JSON.parse(serializeSave(parseSave(JSON.stringify(v4)))).version).toBe(SAVE_VERSION);
     // A fresh version 4 save has met nothing.
     expect(parseSave(JSON.stringify({ version: 4 })).metComponents).toEqual({});
   });
 
-  it('walks the whole chain: a version 1 save with chapter 4 played reads as the current version, and round-trips', () => {
+  it('walks the whole chain, versions 1 to 6: a version 1 save with chapter 4 played reads as the current version, and round-trips', () => {
     // A regional design on chapter 4's capstone: DNS in front of a load balancer in each of two regions.
     const worldwide = {
       design: {
@@ -188,10 +201,44 @@ describe('persistence', () => {
     expect(save.drafts['15-everything-tube']).toEqual(worldwide);
     // Pages 12 and 13 passed: the bucket, the CDN, DNS and the regional app tier were met there.
     expect(save.metComponents).toEqual({ blobStorage: true, cdn: true, appServer: true, loadBalancer: true, dns: true });
+    // Every graded page, passed or not, counts as briefed: no cutscene replays itself on them.
+    expect(save.seenBriefings).toEqual({ '12-around-the-world': true, '13-closer-to-home': true, '15-everything-tube': true });
     const written = JSON.parse(serializeSave(save));
     expect(written.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(5);
+    expect(SAVE_VERSION).toBe(6);
     expect(parseSave(JSON.stringify(written))).toEqual(save);
+  });
+
+  it('migrates a version 5 save: everything kept, and every level with a grade, passed or not, counts as briefed', () => {
+    const v5 = {
+      version: 5,
+      drafts: { '05-cache-miss': draft },
+      // Page 4 only tried; page 5 opened and drawn on, never run.
+      bestGrades: { '01-hello-traffic': 'pass', '04-read-all-about-it': 'fail' },
+      estimates: {},
+      badges: {},
+      peeked: {},
+      stashedDrafts: {},
+      seenAllHands: { 'getting-online': true },
+      metComponents: { appServer: true, cache: true },
+      // A version 5 save never had these; anything here is ignored rather than trusted.
+      seenBriefings: { '10-flash-sale': true },
+    };
+    const { seenBriefings: _ignored, version: _version, ...kept } = v5;
+    expect(parseSave(JSON.stringify(v5))).toEqual({ ...kept, seenBriefings: { '01-hello-traffic': true, '04-read-all-about-it': true } });
+    expect(JSON.parse(serializeSave(parseSave(JSON.stringify(v5)))).version).toBe(SAVE_VERSION);
+    expect(SAVE_VERSION).toBe(6);
+    // A fresh version 5 save has seen none.
+    expect(parseSave(JSON.stringify({ version: 5 })).seenBriefings).toEqual({});
+  });
+
+  it('keeps the briefings seen as saved, dropping malformed ones and leaving graded levels alone', () => {
+    const raw = JSON.stringify({
+      version: 6,
+      bestGrades: { '02-scale-out': 'pass' },
+      seenBriefings: { '01-hello-traffic': true, '03-pull-the-plug': 'yes', '04-read-all-about-it': false },
+    });
+    expect(parseSave(raw).seenBriefings).toEqual({ '01-hello-traffic': true });
   });
 
   it('keeps the kinds met as saved, dropping malformed ones and leaving passed pages alone', () => {
@@ -230,7 +277,7 @@ describe('persistence', () => {
     const storage = new MemoryStorage();
     const future = JSON.stringify({ version: SAVE_VERSION + 1, bestGrades: { a: 'mastered' } });
     storage.setItem(STORAGE_KEY, future);
-    expect(openSave(storage)).toEqual({ save: { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} }, writable: true });
+    expect(openSave(storage)).toEqual({ save: { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {}, seenBriefings: {} }, writable: true });
     expect(storage.getItem(BACKUP_KEY)).toBe(future);
     // The first copy is the one kept.
     storage.setItem(STORAGE_KEY, '{garbage');
@@ -238,7 +285,7 @@ describe('persistence', () => {
     expect(storage.getItem(BACKUP_KEY)).toBe(future);
     // Readable saves are never copied.
     const fresh = new MemoryStorage();
-    fresh.setItem(STORAGE_KEY, serializeSave({ drafts: {}, bestGrades: { a: 'pass' }, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} }));
+    fresh.setItem(STORAGE_KEY, serializeSave({ drafts: {}, bestGrades: { a: 'pass' }, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {}, seenBriefings: {} }));
     expect(openSave(fresh).save.bestGrades).toEqual({ a: 'pass' });
     expect(fresh.getItem(BACKUP_KEY)).toBeNull();
   });
@@ -297,6 +344,7 @@ describe('persistence', () => {
       stashedDrafts: {},
       seenAllHands: {},
       metComponents: {},
+      seenBriefings: {},
     });
     const layout = parseSave(raw).drafts.l!.layout;
     expect(layout[CLIENTS_ID]).toEqual({ x: 5, y: 5 });

@@ -134,14 +134,34 @@
   .contents__selected .index-card__start {
     min-height: 50px;
   }
+}
 
-  .contents__side .id-card__grid {
-    gap: 6px;
-    padding-block: 10px;
+/*
+ * A laptop-height window (1280 × 720, 1366 × 768): the card's notes fit without scrolling. The cast draw smaller,
+ * named, their titles left to screen readers; and Ms. Tally's line steps aside, since it only repeats the cost
+ * requirement just above it.
+ */
+@media (min-width: 1200px) and (min-height: 700px) and (max-height: 820px) {
+  .contents__side {
+    gap: var(--space-3);
   }
 
-  .contents__side .id-card__footer {
-    padding-top: 6px;
+  .contents__selected .index-card__boss {
+    display: none;
+  }
+
+  .contents__selected .index-card__notes .cast-line__figure svg {
+    width: 38px;
+    height: 38px;
+  }
+
+  .contents__selected .index-card__notes .cast-line__role {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -385,9 +405,44 @@
   outline: none;
 }
 
-/* The page shown in the card beside the map: ringed in blue pen. With the keyboard's focus, the ring is dashed. */
-.map-stop[aria-selected='true'] .map-stop__focus {
-  stroke: var(--blue-pen);
+/*
+ * The page shown in the card beside the map: one highlighter swash behind its stop and title, swiped on left to right.
+ * The next page to play wears a red bookmark ribbon instead, so the two marks combine on one stop without stacking
+ * rings. The keyboard's focus is the only ring: dashed blue pen.
+ */
+.map-stop__swash {
+  fill: var(--highlighter);
+  opacity: 0.75;
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: map-swash var(--duration) var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-stop__swash {
+    animation: none;
+  }
+}
+
+@keyframes map-swash {
+  from {
+    transform: scaleX(0.15);
+    opacity: 0;
+  }
+}
+
+.map-stop__ribbon-band {
+  fill: var(--red-pen);
+  stroke: var(--red-pen-text);
+  stroke-width: 1.2;
+}
+
+.map-text--ribbon {
+  fill: var(--paper);
+  font-family: var(--font-hand);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
 }
 
 .map-stop__disc {
@@ -436,7 +491,7 @@
 /* ------------------------------------------------------------------ the selected page's index card */
 
 /*
- * The card is a column: what the page is (always shown), then its notes (the briefing's opening and the cast's lines),
+ * The card is a column: what the page is (always shown), then its notes (what's happening, and the cast's lines),
  * then the way in, pinned to the foot. When the page fits the window the card fills what the staff ID leaves, and the
  * notes take the room that's left over, scrolling within it if the window is short.
  */
@@ -618,6 +673,20 @@
   color: var(--ink);
 }
 
+/* "Replay briefing": a pen link under the requirements, quieter than the way in. */
+.index-card__briefing {
+  justify-self: start;
+  width: fit-content;
+  font-family: var(--font-note);
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--blue-pen);
+}
+
+.index-card__briefing:hover {
+  text-decoration: underline;
+}
+
 /* "Show page 7 first", on a locked page: a plain button, the yellow one is for playing. */
 .index-card__start--secondary {
   min-height: 52px;
@@ -652,19 +721,18 @@
 /* ------------------------------------------------------------------ the staff ID card (contents page) */
 
 /*
- * The player's ID at Everything Labs, clipped to the page: a band with the company, then the rank, the career ladder
- * and the next promotion, and a footer with the nines and badges. Three columns when it's wide (a tablet's single
- * column); in the page's right-hand column, the rank beside the ladder over the next promotion; one column on a phone.
+ * The player's ID at Everything Labs, clipped to the page and kept slim: a band with the company, the rank with the
+ * next title up, what earns it and the chapter's progress, and a footer with the nines and two buttons, the career
+ * ladder and the badges, that open a panel over what's below the card.
  */
 .id-card {
   position: relative;
-  /* Above the index card below it, for the badge list that opens over it. */
+  /* Above the index card below it, and above the backdrop, for the panel that opens over them. */
   z-index: 2;
   flex: none;
   max-width: 760px;
   min-width: 0;
   margin-top: var(--space-2);
-  container-type: inline-size;
   border: 1px solid var(--paper-edge);
   border-radius: 14px;
   background: var(--paper-card);
@@ -711,82 +779,17 @@
   color: var(--paper-card);
 }
 
-.id-card__grid {
+.id-card__body {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: var(--space-3) var(--space-5);
-  padding: var(--space-3) var(--space-4) var(--space-3);
-}
-
-/*
- * Narrow (the page's right-hand column, or a phone): one column, kept short. The rank sits on one line under its
- * label and Chad's stamp, and the ladder's four rungs pair up in two columns, read down then across.
- */
-@container (max-width: 560px) {
-  .id-card__grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-  }
-
-  .id-card__who {
-    align-items: center;
-  }
-
-  .id-card__photo {
-    width: 40px;
-    height: 48px;
-  }
-
-  .id-card__rank-block {
-    display: grid;
-    flex: 1;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0 var(--space-2);
-  }
-
-  .id-card__rank-block .id-card__label {
-    grid-area: 1 / 1;
-  }
-
-  .id-card__stamp {
-    grid-area: 1 / 2;
-    margin-top: 0;
-  }
-
-  .id-card__rank {
-    grid-area: 2 / 1 / 3 / 3;
-    font-size: var(--text-2xl);
-  }
-
-  /* The rungs say what they are; the heading stays for screen readers. */
-  .id-card__ladder .id-card__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .id-card__rungs {
-    grid-auto-flow: column;
-    grid-template-rows: repeat(2, auto);
-    gap: 2px var(--space-4);
-    justify-content: start;
-    margin: 0;
-  }
-
-  .id-card__rung {
-    font-size: var(--text-sm);
-  }
-
-  .id-card__next-step {
-    font-size: var(--text-md);
-  }
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-2);
 }
 
 .id-card__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
   margin: 0;
   font-family: var(--font-sans);
   font-size: var(--text-xs);
@@ -796,43 +799,52 @@
   color: var(--text-muted);
 }
 
-/* The rank: the photo, and the title in big hand lettering over a highlighter streak, Chad's stamp under it. */
+/* The rank: the photo, the title in hand lettering over a highlighter streak, and the next title up under it. */
 .id-card__who {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
 }
 
 .id-card__photo {
   flex: none;
-  margin-top: 2px;
 }
 
 .id-card__rank-block {
+  display: grid;
+  gap: 1px;
   min-width: 0;
 }
 
+/* The rank and the next title up: one line when they fit, the next one under it when not. */
+.id-card__ranks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+
 .id-card__rank {
-  margin: 2px 0 0;
-  font-size: var(--text-hand-lg);
-  line-height: 1;
+  margin: 0;
+  font-size: var(--text-2xl);
+  line-height: 1.05;
   color: var(--ink);
 }
 
 .id-card__rank::after {
   content: '';
   display: block;
-  height: 8px;
+  height: 7px;
   margin: -6px -4px 0;
   border-radius: 4px 10px 3px 8px;
   background: var(--cast-highlighter-streak);
 }
 
+/* Chad's stamp, small, beside the "Rank" label. */
 .id-card__stamp {
   display: inline-block;
-  margin-top: var(--space-2);
-  padding: 1px var(--space-2);
-  border: 2px solid var(--red-pen);
+  padding: 0 var(--space-1);
+  border: 1.5px solid var(--red-pen);
   border-radius: var(--radius-hand);
   font-family: var(--font-sans);
   font-size: var(--text-xs);
@@ -840,57 +852,43 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--red-pen-text);
-  transform: rotate(-5deg);
+  transform: rotate(-4deg);
   white-space: nowrap;
 }
 
-/* The ladder: earned rungs ticked, the rank in a highlighter ring, the rungs ahead in pencil. */
-.id-card__rungs {
-  display: grid;
-  gap: 3px;
-  margin: var(--space-1) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.id-card__rung {
+.id-card__up {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-md);
-  line-height: 1.3;
+  gap: 0 var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 
-.id-card__rung-mark {
+.id-card__up-arrow {
   flex: none;
+  color: var(--pencil);
 }
 
-.id-card__rung[data-state='current'] {
-  font-weight: 700;
-}
-
-.id-card__rung[data-state='ahead'] {
-  color: var(--text-muted);
-}
-
-/* The next promotion: a blue-pen line that finds its page on the map, and the chapter's progress toward it. */
+/* What earns the next title: a blue-pen line that finds its page on the map, and the chapter's progress toward it. */
 .id-card__next {
-  display: grid;
-  align-content: start;
-  gap: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-3);
 }
 
 .id-card__next-step {
   display: inline-flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-1);
-  padding: 2px 0;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
   font-family: var(--font-note);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-weight: 700;
   line-height: 1.3;
   text-align: left;
@@ -908,27 +906,28 @@
   color: var(--blue-pen-strong);
 }
 
-.id-card__next-step:focus-visible {
+.id-card__next-step:focus-visible,
+.id-card__open:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
 .id-card__next-arrow {
   flex: none;
-  margin-bottom: 4px;
 }
 
 .id-card__progress {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 2px var(--space-2);
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .id-card__bar {
   display: block;
-  flex: 1 1 72px;
-  height: 10px;
+  flex: 0 0 44px;
+  height: 9px;
   overflow: hidden;
   border: 1.5px solid var(--ink);
   border-radius: 6px 3px 6px 4px;
@@ -941,33 +940,31 @@
   background: var(--green-pen);
 }
 
-.id-card__progress-text,
-.id-card__top {
+.id-card__progress-text {
   font-size: var(--text-sm);
   color: var(--text);
 }
 
-/* The footer: nines held and the badges, as a row of seals that opens onto how to earn each. */
+/* The footer: nines held (and the chapter they open next), then the ladder and the badges, each a button to a panel. */
 .id-card__footer {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 2px var(--space-3);
-  padding-top: var(--space-2);
+  padding-top: var(--space-1);
   border-top: 1px dashed var(--paper-edge);
 }
 
-.id-card__nines,
-.id-card__badges-count {
-  font-size: var(--text-md);
+.id-card__nines {
+  margin: 0;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 
 .id-card__count {
   font-family: var(--font-sans);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-weight: 700;
 }
 
@@ -976,52 +973,120 @@
   color: var(--text-muted);
 }
 
-/* The footer's badge list opens over what's below the card, so the page never has to make room for it. */
-.id-card__badges .badge-shelf__list {
+.id-card__opens-row {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.id-card__open {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-family: var(--font-note);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--blue-pen);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.id-card__open:hover,
+.id-card__open[aria-expanded='true'] {
+  color: var(--blue-pen-strong);
+}
+
+/*
+ * The panel: the career ladder or the badges, opened over what's below the card, so the page never has to make room
+ * for it. The backdrop under the card catches a click outside.
+ */
+.id-card__panel {
   position: absolute;
   top: calc(100% - var(--space-2));
-  right: var(--space-3);
-  left: var(--space-3);
+  right: var(--space-2);
+  left: var(--space-2);
   z-index: 5;
+  display: grid;
+  gap: var(--space-3);
   max-height: 70vh;
   overflow-y: auto;
-  margin: 0;
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--paper-edge);
   border-radius: var(--radius);
   background: var(--paper-card);
   box-shadow: var(--shadow-paper);
 }
 
-.id-card__badges-summary {
+.id-card__panel-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  list-style: none;
-  cursor: pointer;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
-.id-card__badges-summary::-webkit-details-marker {
-  display: none;
+.id-card__panel-title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  line-height: 1.1;
 }
 
-.id-card__badges-summary:focus-visible {
+.id-card__panel-title:focus {
   outline: none;
-  box-shadow: var(--focus-ring);
 }
 
-.id-card__how {
-  font-size: var(--text-sm);
+.id-card__panel .badge-shelf__list {
+  margin: 0;
+}
+
+.id-card-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+/* The ladder, in the panel: earned rungs ticked, the rank in a highlighter ring, the rungs ahead in pencil. */
+.id-card__rungs {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.id-card__rung {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.id-card__rung-mark {
+  flex: none;
+  margin-top: 3px;
+}
+
+.id-card__rung-text {
+  display: grid;
+}
+
+.id-card__rung-title {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.id-card__rung[data-state='ahead'] .id-card__rung-title {
+  color: var(--text-muted);
+}
+
+.id-card__rung-you {
+  font-weight: 400;
   color: var(--blue-pen);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
-.badge-row {
-  display: inline-flex;
-  gap: 2px;
+.id-card__rung-by {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
 /* ------------------------------------------------------------------ not found */
@@ -1161,8 +1226,7 @@
 @media (max-width: 1500px) {
   .topbar__wordmark,
   .topbar__back-hint,
-  .topbar .sound-toggle__label,
-  .topbar .sound-toggle__state {
+  .topbar .sound-toggle__text {
     display: none;
   }
 }
@@ -1254,35 +1318,6 @@
   min-height: 0;
   overflow-y: auto;
   padding: 0 var(--space-5) var(--space-6) var(--space-4);
-}
-
-.briefing__section {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.briefing__section-title {
-  font-family: var(--font-hand);
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  line-height: 1;
-  color: var(--ink);
-}
-
-.briefing__prose {
-  display: grid;
-  gap: var(--space-2);
-  color: var(--text);
-  line-height: 1.55;
-}
-
-.briefing__boss .cast-line__bubble,
-.briefing__troublemaker .cast-line__bubble {
-  font-size: var(--text-md);
-}
-
-.briefing__troublemaker .cast-line__text {
-  color: var(--red-pen-text);
 }
 
 .spec-list {
@@ -1740,10 +1775,6 @@
   font-size: var(--text-xl);
   font-weight: 700;
   color: var(--red-pen-text);
-}
-
-.briefing__napkin {
-  justify-self: start;
 }
 
 .estimate-card__actions {

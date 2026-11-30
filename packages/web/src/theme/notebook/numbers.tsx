@@ -16,7 +16,7 @@ export function bigCount(n: number): string {
   return formatCount(n);
 }
 
-const POPULARITY: Record<Popularity, string> = {
+export const POPULARITY: Record<Popularity, string> = {
   uniform: 'all equally likely',
   mild: 'some more popular than others',
   skewed: 'a few are very popular',
@@ -26,7 +26,7 @@ const POPULARITY: Record<Popularity, string> = {
 export const shareText = (fraction: number) => `${Number((fraction * 100).toFixed(1))}%`;
 const share = shareText;
 
-function shardKey(key: ShardKeyNumbers): { label: string; value: string } {
+export function shardKey(key: ShardKeyNumbers): { label: string; value: string } {
   return key.spread === 'sequential'
     ? { label: key.label, value: 'only grows: new data always has the newest value' }
     : { label: key.label, value: `${bigCount(key.count)} values, ${POPULARITY[key.popularity]}` };

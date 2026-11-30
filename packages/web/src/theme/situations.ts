@@ -41,20 +41,20 @@ import type { CastScript } from './contract.ts';
 /**
  * The level's stress, for the troublemaker's tease. Most specific first: the first scripted event (a crash, a cache
  * restart, a hot key), then the data the level checks for freshness (read-your-writes, then a staleness limit), then
- * a traffic spike, then a traffic surge.
+ * a traffic spike, then a traffic surge. Never when: the game names events but doesn't time them.
  */
 export type LevelStress =
-  | { kind: 'crash'; atSec: number }
-  | { kind: 'cacheRestart'; atSec: number }
-  | { kind: 'hotKey'; atSec: number; label: string; share: number }
-  | { kind: 'regionOutage'; atSec: number }
+  | { kind: 'crash' }
+  | { kind: 'cacheRestart' }
+  | { kind: 'hotKey'; label: string; share: number }
+  | { kind: 'regionOutage' }
   /** A bug crashes everything running one service. */
-  | { kind: 'serviceCrash'; atSec: number; service: string }
+  | { kind: 'serviceCrash'; service: string }
   /** One kind of request surges, `factor` times its usual rate. */
-  | { kind: 'classSurge'; atSec: number; classLabel: string; factor: number }
+  | { kind: 'classSurge'; classLabel: string; factor: number }
   | { kind: 'readAfterWrite'; share: number }
   | { kind: 'staleness'; limitSec: number }
-  | { kind: 'spike'; atSec: number; peakRps: number }
+  | { kind: 'spike'; peakRps: number }
   | { kind: 'surge'; fromRps: number; toRps: number };
 
 /** Null when the level has none of these (flat traffic, no events, no freshness rules). */
@@ -62,23 +62,21 @@ export function levelStress(level: Level): LevelStress | null {
   const event = level.events[0];
   switch (event?.kind) {
     case 'instanceFailure':
-      return { kind: 'crash', atSec: event.atSec };
+      return { kind: 'crash' };
     case 'cacheRestart':
-      return { kind: 'cacheRestart', atSec: event.atSec };
+      return { kind: 'cacheRestart' };
     case 'hotKey':
-      return { kind: 'hotKey', atSec: event.atSec, label: event.label, share: event.share };
+      return { kind: 'hotKey', label: event.label, share: event.share };
     case 'regionOutage':
-      return { kind: 'regionOutage', atSec: event.atSec };
+      return { kind: 'regionOutage' };
     case 'serviceCrash':
       return {
         kind: 'serviceCrash',
-        atSec: event.atSec,
         service: level.workload.services?.find((service) => service.id === event.service)?.label ?? event.service,
       };
     case 'surge':
       return {
         kind: 'classSurge',
-        atSec: event.atSec,
         classLabel: level.workload.classes?.find((c) => c.id === event.classId)?.label ?? event.classId,
         factor: event.factor,
       };
@@ -95,7 +93,7 @@ export function levelStress(level: Level): LevelStress | null {
   const peak = Math.max(0, ...rates);
   const end = rates[rates.length - 1] ?? 0;
   const spike = traffic.find((point) => point.rps === peak);
-  if (spike && peak > end && spike.atSec > 0) return { kind: 'spike', atSec: spike.atSec, peakRps: peak };
+  if (spike && peak > end && spike.atSec > 0) return { kind: 'spike', peakRps: peak };
   if (peak > start) return { kind: 'surge', fromRps: start, toRps: peak };
   return null;
 }

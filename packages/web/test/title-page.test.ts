@@ -18,6 +18,7 @@ describe('routes', () => {
   it('keeps the contents and the deep links', () => {
     expect(parseHash('#/contents')).toEqual({ name: 'levels' });
     expect(parseHash('#/level/02-scale-out')).toEqual({ name: 'level', levelId: '02-scale-out' });
+    expect(parseHash('#/level/02-scale-out/briefing')).toEqual({ name: 'briefing', levelId: '02-scale-out' });
     expect(parseHash('#/all-hands/getting-online')).toEqual({ name: 'allHands', chapterId: 'getting-online' });
   });
 
@@ -26,6 +27,7 @@ describe('routes', () => {
       { name: 'title' },
       { name: 'levels' },
       { name: 'level', levelId: '01-hello-traffic' },
+      { name: 'briefing', levelId: '01-hello-traffic' },
       { name: 'allHands', chapterId: 'growing-pains' },
     ];
     for (const route of routes) expect(parseHash(routeHref(route))).toEqual(route);

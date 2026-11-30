@@ -15,9 +15,9 @@ Status: **built** for chapters 1–3 and the Everything Links capstone. The othe
 
 **Where it lives**
 
-- The words: `packages/web/src/theme/notebook/story.ts` (products, memos, all-hands, promotions), behind the theme contract's `story` slot. Drawing: `Story.tsx` and `styles/story.css`; the founder's doodle in `Characters.tsx`.
+- The words: `packages/web/src/theme/notebook/story.ts` (products, memos, all-hands, promotions) and `briefings.ts` (each level's cutscene: what's happening, the problem), behind the theme contract's `story` slot. The cutscene is drawn by `Briefing.tsx` and `styles/briefing.css`. Drawing: `Story.tsx` and `styles/story.css`; the founder's doodle in `Characters.tsx`.
 - The promotion rule: `packages/web/src/progression/promotion.ts`. Derived from best grades, never saved.
-- All-hands seen: save version 4 (`state/persistence.ts`).
+- All-hands seen: save version 4; briefings seen: save version 6 (`state/persistence.ts`).
 - Everything Links: `packages/sim/src/levels/11-everything-links.json`, played fourth; `Chapter.capstoneId` marks it.
 - Tests: `packages/web/test/story.test.ts` (every level has a product and a memo; the founder states no number; every number in a translation is in the numbers box), plus the promotion, reveal and save tests.
 
@@ -25,7 +25,7 @@ Status: **built** for chapters 1–3 and the Everything Links capstone. The othe
 
 - **Title page**: the notebook's cover the game opens on, a credit ("Starring Everything Labs") and one line from Chad. A new player's "Start" leads into chapter 1's all-hands (docs/design.md, "Title page").
 - **All-hands**: a chapter's title page, one panel of two or three bubbles (chapter 1's are in section 6's spirit, cut to 40 words), shown once, the first time one of its levels is opened, and reopenable from the chapter's label on the map.
-- **Memo**: at the top of each briefing card, the founder's hype, a goal line, and Erasmus's translation as one margin line; a sticky note from Bex or Doug sits behind "more" with the plain briefing and the numbers box, which stay the source of truth (docs/design.md, "Play first").
+- **Briefing cutscene**: as a level first opens, its story plays one beat at a time: the founder's hype, what's happening (with a sticky note from Bex or Doug where there is one), the problem (with Smudge's warning when something strikes), a card per new tool, Erasmus's numbers, and the goal. The sidebar keeps only the goal line and the numbers drawn, which stay the source of truth (docs/design.md, "The briefing cutscene").
 - **Product**: beside each level's title, on the contents card and the briefing. Capstones carry a red "launch day" mark there and a starburst on the map.
 - **Title**: on the contents page. **Promotion**: at the end of the results payout, on the run that earns it, to a gong.
 
@@ -133,7 +133,7 @@ Renames only. Every number below is the level's JSON. "Fit" flags where the stor
 
 ### Chapter 4: Worldwide (all-hands: Everything Tube is coming)
 
-Built (`docs/design.md`, "Chapter 4"): Around the World (Everything Tube · the trailer, a CDN), Closer to Home (the home feed, three regions behind DNS), Lights Out (launch week, a region goes dark) and the Everything Tube capstone (launch day). The all-hands is one panel: Chad on video being "the new everything", going worldwide, and Bex's map of pins. Still planned as more work: **Double Charge** is an Everything Drop postmortem, and the old URL-shortener capstone's partition becomes a callback level, **Everything Links Worldwide** (short links tolerate conflicting writes: the CAP lesson design.md wanted). Capstone: **Everything Tube**. Each new component (S3 and CloudFront on page 12, Route 53 on page 13) is met on an index card as its page opens, as in the earlier chapters.
+Built (`docs/design.md`, "Chapter 4"): Around the World (Everything Tube · the trailer, a CDN), Closer to Home (the home feed, three regions behind DNS), Lights Out (launch week, a region goes dark) and the Everything Tube capstone (launch day). The all-hands is one panel: Chad on video being "the new everything", going worldwide, and Bex's map of pins. Still planned as more work: **Double Charge** is an Everything Drop postmortem, and the old URL-shortener capstone's partition becomes a callback level, **Everything Links Worldwide** (short links tolerate conflicting writes: the CAP lesson design.md wanted). Capstone: **Everything Tube**. Each new component (S3 and CloudFront on page 12, Route 53 on page 13) is met as a "New tool" beat in its page's briefing cutscene, as in the earlier chapters; each level has its own situation and problem beats in `briefings.ts`.
 
 ### Saga 2: Everything Labs breaks up (built, proposed for the owner)
 

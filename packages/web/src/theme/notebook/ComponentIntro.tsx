@@ -1,14 +1,15 @@
 /**
  * Meeting a component: an index card taped into the notebook (docs/design.md, "Meeting a component"). What it is and
  * when to reach for it, how it's typically wired (the diagram, drawn with the canvas's own doodles from
- * `introDiagram`), how to use it in the game, and Erasmus's rule of thumb. The same card opens as a page introduces
- * the kind, from the palette's "what's this?", and inside the kind's field guide entry.
+ * `introDiagram`), how to use it in the game, and Erasmus's rule of thumb. The same card is a tool beat in the
+ * briefing cutscene of the page that introduces the kind, the component bar's side panel, and the kind's field guide
+ * entry.
  */
 import { BLOB_STORAGE, COMFORTABLE_UTILIZATION, type ComponentKind, type Endpoint } from '@five-nines/sim';
 import { useEffect, useId, useRef } from 'react';
 import { formatCount, formatPercent } from '../../format.ts';
 import type { IntroDiagram } from '../../guide/intro.ts';
-import type { BuildScript, ComponentIntroProps, ComponentIntroScript } from '../contract.ts';
+import type { BuildScript, ComponentIntroProps } from '../contract.ts';
 import { NOTEBOOK_SCRIPT } from './cast.ts';
 import { Erasmus } from './Characters.tsx';
 import { ComponentDoodle } from './doodles.tsx';
@@ -92,19 +93,9 @@ export const INTRO_COPY: Readonly<Record<ComponentKind, IntroCopy>> = {
 /** Section labels, short: the budget counts them. */
 const LABELS = { what: 'What it is', wiring: "How it's wired", use: 'In the game' } as const;
 
-export const COMPONENT_INTRO_SCRIPT: ComponentIntroScript = {
-  kicker: 'New on this page',
-  step: (index, total) => `${index} of ${total}`,
-  next: 'Next',
-  back: 'Back',
-  done: 'Got it',
-};
-
 export const BUILD_SCRIPT: BuildScript = {
   toolbar: 'Components',
-  place: 'Pick a component in the bar above, then click the canvas to place it.',
   connect: `Now connect: drag from ${N('clients')}' right edge to your component's left edge.`,
-  armed: (kind) => `Click the canvas to place the ${N(kind)}. Esc cancels.`,
   addToCanvas: 'Add to canvas',
   checks: 'Checks',
   checksSummary: (errors, warnings) => {
@@ -114,7 +105,7 @@ export const BUILD_SCRIPT: BuildScript = {
   },
 };
 
-export function ComponentIntro({ kind, diagram, variant, headingId }: ComponentIntroProps) {
+export function ComponentIntro({ kind, diagram, variant, headingId, headingRef }: ComponentIntroProps) {
   const copy = INTRO_COPY[kind];
   const name = COMPONENT_NAMES[kind];
   // On its own card the sections sit under the card's heading; in the guide, under the entry's.
@@ -125,7 +116,7 @@ export function ComponentIntro({ kind, diagram, variant, headingId }: ComponentI
         <>
           <span className="tape tape--left" aria-hidden />
           <span className="tape tape--right" aria-hidden />
-          <h2 id={headingId} tabIndex={-1} className="intro-card__name">
+          <h2 ref={headingRef} id={headingId} tabIndex={-1} className="intro-card__name">
             <span className="intro-card__art" aria-hidden>
               <ComponentDoodle kind={kind} size={40} />
             </span>

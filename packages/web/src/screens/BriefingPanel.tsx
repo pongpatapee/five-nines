@@ -1,8 +1,7 @@
 import { levelNumbers, type Level } from '@five-nines/sim';
-import { Fragment, useMemo } from 'react';
-import { COMPONENTS } from '../components/registry.ts';
+import { useMemo } from 'react';
 import { capitalize } from '../format.ts';
-import { BriefingCard, cast, CastLine, componentNames, marks, NumbersBox, story, troublemakerTease, words } from '../theme/index.ts';
+import { BriefingCard, cast, marks, story, words } from '../theme/index.ts';
 import { LevelProduct } from './LevelProduct.tsx';
 
 export interface BriefingPanelProps {
@@ -16,13 +15,15 @@ export interface BriefingPanelProps {
   onOpenEstimate?: (() => void) | null;
   /** Whether the napkin bonus is already earned on this level. */
   estimateBonus?: boolean;
+  /** Plays the briefing cutscene again; null when it can't open now (during a run). */
+  onReplayBriefing?: (() => void) | null;
 }
 
 /**
- * Left side panel, in every mode: the theme's briefing card (the founder's line, the goal, the
- * mentor's margin note, the numbers drawn, and the opt-in napkin challenge). Behind its "more": the boss's brief, the
- * plain briefing, the full numbers, the troublemaker's tease and the component reference card. The plain briefing and
- * the numbers are the source of truth; the card is the way into them (docs/design.md, "Briefing").
+ * Left side panel, in every mode: the player's reference while designing (docs/design.md, "The briefing sidebar"). The
+ * level's title and product, then the theme's briefing card: the goal line and the numbers drawn (traffic, the work
+ * per request and the data, the events, the requirements), the opt-in napkin challenge and its working, and the way
+ * back to the briefing cutscene, where the story lives.
  */
 export function BriefingPanel({
   level,
@@ -32,10 +33,10 @@ export function BriefingPanel({
   onShowEstimateWorking,
   onOpenEstimate,
   estimateBonus = false,
+  onReplayBriefing,
 }: BriefingPanelProps) {
-  const tease = troublemakerTease(level);
   const numbers = useMemo(() => levelNumbers(level), [level]);
-  const memo = useMemo(() => story.memo(level.id, numbers), [level.id, numbers]);
+  const goal = useMemo(() => story.memo(level.id, numbers)?.goal ?? null, [level.id, numbers]);
   if (collapsed) {
     return (
       <aside className="briefing briefing--collapsed" aria-label="Briefing (collapsed)">
@@ -63,89 +64,36 @@ export function BriefingPanel({
 
       <div className="briefing__scroll">
         <BriefingCard
-          memo={memo}
+          goal={goal}
           numbers={numbers}
           traffic={level.workload.traffic}
-          challenge={
-            onOpenEstimate ? (
-              <button
-                type="button"
-                className="btn btn--sm briefing__challenge"
-                data-earned={estimateBonus}
-                onClick={onOpenEstimate}
-              >
-                {estimateBonus ? (
-                  <>
-                    <marks.Met /> {cast.mentorEstimate.challengeEarned}
-                  </>
-                ) : (
-                  cast.mentorEstimate.challenge
-                )}
-              </button>
-            ) : null
-          }
-          more={
+          actions={
             <>
-              <CastLine role="boss" size={64} className="briefing__boss">
-                "{cast.bossBrief(level)}"
-              </CastLine>
-              <section className="briefing__section">
-                <h2 className="briefing__section-title">Briefing</h2>
-                <div className="briefing__prose">
-                  {level.briefing.map((paragraph, i) => (
-                    <p key={i}>{paragraph}</p>
-                  ))}
-                </div>
-                {onShowEstimateWorking && (
-                  <button type="button" className="btn btn--sm btn--ghost briefing__napkin" onClick={onShowEstimateWorking}>
-                    {cast.mentorEstimate.revisit}
-                  </button>
-                )}
-              </section>
-              <NumbersBox numbers={numbers} variant="briefing" />
-              {tease && (
-                <CastLine role="troublemaker" size={56} tone="alarm" className="briefing__troublemaker">
-                  {tease}
-                </CastLine>
+              {onOpenEstimate && (
+                <button type="button" className="btn btn--sm briefing__challenge" data-earned={estimateBonus} onClick={onOpenEstimate}>
+                  {estimateBonus ? (
+                    <>
+                      <marks.Met /> {cast.mentorEstimate.challengeEarned}
+                    </>
+                  ) : (
+                    cast.mentorEstimate.challenge
+                  )}
+                </button>
               )}
-              <section className="briefing__section">
-                <h2 className="briefing__section-title">Component reference</h2>
-                <ReferenceCard components={level.components} />
-              </section>
+              {onShowEstimateWorking && (
+                <button type="button" className="btn btn--sm btn--ghost briefing__napkin" onClick={onShowEstimateWorking}>
+                  {cast.mentorEstimate.revisit}
+                </button>
+              )}
+              {onReplayBriefing && (
+                <button type="button" className="btn btn--sm btn--ghost briefing__replay" onClick={onReplayBriefing}>
+                  {story.words.briefing.replay}
+                </button>
+              )}
             </>
           }
         />
       </div>
     </aside>
-  );
-}
-
-function ReferenceCard({ components }: { components: Level['components'] }) {
-  return (
-    <table className="reference-card">
-      <tbody>
-        {components.map((kind) => {
-          const { per, rows } = COMPONENTS[kind].reference;
-          const { product, concept } = componentNames[kind];
-          return (
-            <Fragment key={kind}>
-              <tr className="reference-card__group">
-                <th colSpan={3}>
-                  {product} <span className="reference-card__concept">{concept}</span>
-                  {per && <span className="reference-card__per"> ({per})</span>}
-                </th>
-              </tr>
-              {rows.map(([option, capacity, price]) => (
-                <tr key={option}>
-                  <td>{option}</td>
-                  <td className="num">{capacity}</td>
-                  <td className="num">{price}</td>
-                </tr>
-              ))}
-            </Fragment>
-          );
-        })}
-      </tbody>
-    </table>
   );
 }

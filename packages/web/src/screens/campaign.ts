@@ -1,5 +1,5 @@
 /** The campaign's state for screens: best grades, what's open, and where the player is. */
-import { CHAPTERS, isWritten, LEVELS, SAGAS, sagaChapters, sagaOf, type Grade, type Level, type SagaId } from '@five-nines/sim';
+import { CHAPTERS, isWritten, LEVELS, SAGAS, sagaChapters, sagaOf, type Chapter, type Grade, type Level, type SagaId } from '@five-nines/sim';
 import { useMemo } from 'react';
 import {
   chapterAccess,
@@ -9,6 +9,7 @@ import {
   levelAccess,
   nextPromotion,
   nextUpLevelId,
+  promotionLevelId,
   ninesTotal,
   sagaAccess,
   sagaOfLevel,
@@ -111,11 +112,20 @@ export function career(best: Readonly<Record<string, Grade>>): Career {
   const saga = anchor ? sagaOf(anchor) : 1;
   const chapters = promoting.filter((chapter) => sagaOf(chapter) === saga);
   const before = promoting.filter((chapter) => sagaOf(chapter) < saga).at(-1);
-  const startTitle = before ? story.promotions[before.id]!.title : story.startingTitle;
   const current = promoted === null || promoted === before?.id ? 0 : chapters.findIndex((chapter) => chapter.id === promoted) + 1;
-  const titles = [startTitle, ...chapters.map((chapter) => story.promotions[chapter.id]!.title)];
-  const ladder = titles.map((title, i): CareerRung => ({
-    title,
+  /** A chapter's promotion, and the page whose pass earns it. */
+  const rungOf = (chapter: Chapter) => {
+    const levelId = promotionLevelId(chapter);
+    const index = LEVELS.findIndex((level) => level.id === levelId);
+    return {
+      title: story.promotions[chapter.id]!.title,
+      earnedBy: index === -1 ? null : { levelTitle: LEVELS[index]!.title, levelNumber: index + 1 },
+    };
+  };
+  // A later saga's ladder starts from the title the last saga ended on, earned where that saga earned it.
+  const rungs = [before ? rungOf(before) : { title: story.startingTitle, earnedBy: null }, ...chapters.map(rungOf)];
+  const ladder = rungs.map((rung, i): CareerRung => ({
+    ...rung,
     state: i < current ? 'earned' : i === current ? 'current' : 'ahead',
   }));
 

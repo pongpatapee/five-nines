@@ -11,23 +11,12 @@ export const BADGE_GLYPHS: Readonly<Record<BadgeId, string>> = {
   napkinWizard: '≈',
 };
 
-/** The seal sizes the contents page draws: a row on the ID card, and the list behind it. */
-export const SEAL_SIZES = { row: 30, list: 48 } as const;
+/** The seal size the contents page draws, in the badge list behind the ID card. */
+export const SEAL_SIZES = { list: 48 } as const;
 
 /** Badges earned, of all there are. */
 export function badgeCount(earned: EarnedBadges): number {
   return BADGE_IDS.filter((id) => earned[id] !== undefined).length;
-}
-
-/** Every badge as a seal in a row: inked when earned, pencilled when not. Decorative: the row's label counts them. */
-export function BadgeRow({ earned }: { earned: EarnedBadges }) {
-  return (
-    <span className="badge-row" aria-hidden>
-      {BADGE_IDS.map((id) => (
-        <BadgeSeal key={id} glyph={BADGE_GLYPHS[id]} earned={earned[id] !== undefined} size={SEAL_SIZES.row} />
-      ))}
-    </span>
-  );
 }
 
 /** The badges as stamps: inked when earned (with where), pencilled outlines with how to earn the rest. */

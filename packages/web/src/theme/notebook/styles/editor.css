@@ -199,7 +199,7 @@
   cursor: crosshair;
 }
 
-/* What the canvas tells a new player, just under the bar: a sticky note pointing up at it. */
+/* Page 1's hint on the canvas, just under the bar: a sticky note on how to draw the first line. */
 .canvas-hint {
   position: relative;
   max-width: 420px;
@@ -217,19 +217,6 @@
   text-align: center;
   transform: rotate(0.6deg);
   pointer-events: none;
-}
-
-.canvas-hint::before {
-  content: '';
-  position: absolute;
-  top: -9px;
-  left: 50%;
-  width: 14px;
-  height: 14px;
-  border-top: 1.6px solid var(--ink);
-  border-left: 1.6px solid var(--ink);
-  background: var(--sticky);
-  transform: translateX(-50%) rotate(45deg);
 }
 
 /* A component's tooltip drops over the hint: step the hint aside while one shows. */

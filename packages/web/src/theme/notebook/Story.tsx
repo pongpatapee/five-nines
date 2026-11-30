@@ -1,6 +1,7 @@
 /**
  * The story on the page: a scene (stage directions, lines, Doug's stamp, Erasmus's margin note), the all-hands panel a
- * chapter opens with, and the briefing card atop each level. The words are in `story.ts`; this file only draws them.
+ * chapter opens with, and the briefing card in each level's sidebar. The words are in `story.ts`; this file only draws
+ * them. The level's briefing cutscene is `Briefing.tsx`.
  */
 import { useEffect, useRef } from 'react';
 import type { AllHandsProps, BriefingCardProps, SceneBeat } from '../contract.ts';
@@ -122,44 +123,19 @@ function PanelBeat({ beat }: { beat: SceneBeat }) {
 }
 
 /**
- * The briefing card: the founder's line, the goal, Erasmus's one margin line, the numbers drawn, the opt-in napkin
- * challenge, and everything else behind "more". A level without a goal line keeps "more" open, so its longer briefing
- * stays in view.
+ * The briefing card, the sidebar's reference while designing: the goal line, the numbers drawn, and the actions under
+ * them (the opt-in napkin challenge, its working, the way back to the cutscene). The story is the cutscene's.
  */
-export function BriefingCard({ memo, numbers, traffic, challenge, more }: BriefingCardProps) {
-  const words = NOTEBOOK_STORY.words;
+export function BriefingCard({ goal, numbers, traffic, actions }: BriefingCardProps) {
   return (
     <section className="brief-card" aria-label="Briefing">
-      {memo && (
-        <>
-          <CastLine role="founder" size={56} className="brief-card__hype">
-            “{memo.hype}”
-          </CastLine>
-          {memo.goal && (
-            <p className="brief-card__goal">
-              <b className="brief-card__goal-label">{words.goal}:</b> {memo.goal}
-            </p>
-          )}
-          <p className="brief-card__margin">
-            <span className="visually-hidden">{NOTEBOOK_SCRIPT.members.mentor.name}, in the margin: </span>
-            {memo.translation} <span aria-hidden>—E.</span>
-          </p>
-        </>
+      {goal && (
+        <p className="brief-card__goal">
+          <b className="brief-card__goal-label">{NOTEBOOK_STORY.words.goal}:</b> {goal}
+        </p>
       )}
       <NumbersCard numbers={numbers} traffic={traffic} />
-      {challenge}
-      <details className="brief-card__more" open={!memo?.goal}>
-        <summary className="brief-card__more-toggle">{words.more}</summary>
-        <div className="brief-card__more-body">
-          {memo?.sticky && (
-            <aside className="memo__sticky" aria-label={`Sticky note from ${memo.sticky.from}`}>
-              <p className="memo__sticky-text">{memo.sticky.text}</p>
-              <p className="memo__sticky-from">—{memo.sticky.from}</p>
-            </aside>
-          )}
-          {more}
-        </div>
-      </details>
+      {actions && <div className="brief-card__actions">{actions}</div>}
     </section>
   );
 }

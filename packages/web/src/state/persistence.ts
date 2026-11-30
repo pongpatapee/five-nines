@@ -16,6 +16,9 @@
  * - 5: adds the component kinds the player has met (`metComponents`), so each kind's introduction pops up once. An
  *   older save has met every kind on the palette of each page it has passed, so a returning player is introduced
  *   only to what is new to them.
+ * - 6: adds the levels whose briefing cutscene the player has seen (`seenBriefings`), so each plays by itself once. An
+ *   older save has seen the briefing of every level it has a grade on, so a returning player isn't shown every
+ *   briefing again; a level they opened but never ran plays its briefing once.
  */
 import { ComponentKindSchema, DesignSchema, GradeSchema, type ComponentKind, type Grade } from '@five-nines/sim';
 import { completeLayout } from '../canvas/layout.ts';
@@ -28,7 +31,7 @@ import { isBadgeId, type BadgeId, type BadgeRecord, type EarnedBadges } from '..
 export const STORAGE_KEY = 'five-nines:v1';
 /** Where an unreadable save is copied, once, before the game starts afresh. */
 export const BACKUP_KEY = 'five-nines:unreadable-backup';
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export interface SaveData {
   /** Per-level drafts, keyed by level id. */
@@ -47,6 +50,8 @@ export interface SaveData {
   seenAllHands: Record<string, true>;
   /** Component kinds whose introduction the player has met, by kind. */
   metComponents: Partial<Record<ComponentKind, true>>;
+  /** Levels whose briefing cutscene the player has seen, by level id. */
+  seenBriefings: Record<string, true>;
 }
 
 /** A level's napkin-math answer. Kept for the "Napkin Wizard" badge (estimates within 10% on several levels). */
@@ -64,7 +69,7 @@ export interface StorageLike {
 }
 
 export function emptySave(): SaveData {
-  return { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {} };
+  return { drafts: {}, bestGrades: {}, estimates: {}, badges: {}, peeked: {}, stashedDrafts: {}, seenAllHands: {}, metComponents: {}, seenBriefings: {} };
 }
 
 /** `window.localStorage`, or null when it doesn't exist or access throws (e.g. blocked cookies). */
@@ -167,6 +172,14 @@ export function readSave(raw: string | null): ParsedSave {
     const passed = Object.entries(save.bestGrades).filter(([, grade]) => isPassingGrade(grade)).map(([levelId]) => levelId);
     save.metComponents = { ...metByPassing(passed) };
   }
+  // Versions 1 to 5 had no briefing cutscene: a level with a grade counts as briefed.
+  if (data.version >= 6) {
+    if (isRecord(data.seenBriefings)) {
+      for (const [levelId, value] of Object.entries(data.seenBriefings)) if (value === true) save.seenBriefings[levelId] = true;
+    }
+  } else {
+    for (const levelId of Object.keys(save.bestGrades)) save.seenBriefings[levelId] = true;
+  }
   return { save, readable: true };
 }
 
@@ -207,6 +220,7 @@ export function serializeSave(save: SaveData): string {
     stashedDrafts: save.stashedDrafts,
     seenAllHands: save.seenAllHands,
     metComponents: save.metComponents,
+    seenBriefings: save.seenBriefings,
   });
 }
 

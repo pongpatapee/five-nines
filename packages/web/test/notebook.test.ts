@@ -3,7 +3,7 @@ import { CHAPTERS, getLevel, isWritten, LEVELS, SAGAS, sagaChapters } from '@fiv
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NOTEBOOK_SCRIPT, roughly } from '../src/theme/notebook/cast.ts';
+import { NOTEBOOK_SCRIPT } from '../src/theme/notebook/cast.ts';
 import { loopPath } from '../src/theme/notebook/ink.tsx';
 import {
   SAGA_MAPS,
@@ -28,21 +28,15 @@ describe('notebook cast lines', () => {
   });
 
   it("Smudge teases the level's scripted crash, else its traffic surge", () => {
-    expect(tease(level3)).toBe('heh. about a minute in, I unplug your busiest EC2 app server.');
+    expect(tease(level3)).toBe('heh. at some point, I unplug your busiest EC2 app server.');
     expect(tease(level1)).toBe('heh. traffic climbs from 100 to 350 req/s. hope you sized up.');
     expect(tease(level2)).toMatch(/1,000 to 5,000 req\/s/);
   });
 
   it('Smudge teases chapter 2 with its spike and its freshness rules', () => {
-    expect(tease(level4)).toBe('heh. about 2 minutes in, I send 26,000 req/s your way. all at once.');
+    expect(tease(level4)).toBe('heh. at some point, I send 26,000 req/s your way. all at once.');
     expect(tease(level5)).toBe("heh. I'm timing every read. more than 1 second out of date and it counts as a failure.");
     expect(tease(level6)).toBe("heh. 20% of reads check something the reader just wrote. I'd love to show them the old version.");
-  });
-
-  it('says times the way a person would', () => {
-    expect(roughly(30)).toBe('30 seconds');
-    expect(roughly(61)).toBe('about a minute');
-    expect(roughly(150)).toBe('about 3 minutes');
   });
 
   it('credits Smudge with a crash', () => {

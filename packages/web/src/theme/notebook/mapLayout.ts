@@ -24,8 +24,11 @@ export interface ChapterLabelLayout {
 export interface SagaMap {
   /** Where each chapter's label sits and how it's washed, in the saga's chapter order. */
   chapterLabels: readonly ChapterLabelLayout[];
-  /** Where each of the saga's levels sits, in play order. A chapter's capstone (its last stop) is drawn larger. */
-  levelSlots: readonly XYPoint[];
+  /**
+   * Where each of the saga's levels sits, in play order, and where its "next" ribbon goes when not the default. A
+   * chapter's capstone (its last stop) is drawn larger.
+   */
+  levelSlots: readonly LevelSlot[];
   /** `trailSegments[i]` runs from slot i to slot i + 1; the last one runs on to the page's end. */
   trailSegments: readonly string[];
   /** The locked finale at the end of the trail, on the last saga's page only. Null on the others. */
@@ -35,6 +38,28 @@ export interface SagaMap {
 /** The chapter label's width for a title, in map units. */
 export function chapterLabelWidth(title: string): number {
   return 84 + title.length * 13;
+}
+
+/**
+ * Where the "next" ribbon is tucked under a stop: on its left or right edge, raised `lift` units above its middle, its
+ * free end tipped up by `tilt` degrees.
+ * Most stops take the default, the left edge at the middle, clear of every other mark (grade and padlock above right,
+ * peek note above left, "launch day" above, title and nines below). A stop whose neighbour's title, nines or grade
+ * would meet it there says where instead. Checked by measuring bounding boxes in the browser, for every stop as the
+ * current one (docs/design.md).
+ */
+export interface RibbonPlace {
+  side: 'left' | 'right';
+  lift: number;
+  /** Degrees its free end is tipped up. */
+  tilt: number;
+}
+
+export const DEFAULT_RIBBON: RibbonPlace = { side: 'left', lift: 0, tilt: 8 };
+
+/** A level's place on the map, and where its "next" ribbon goes when it isn't the default. */
+export interface LevelSlot extends XYPoint {
+  ribbon?: RibbonPlace;
 }
 
 /** A gentle S-curve from one stop to the next, for trails drawn along a row. */
@@ -56,7 +81,7 @@ const SAGA_1: SagaMap = {
     { x: 360, y: 175 },
     { x: 510, y: 130 },
     { x: 665, y: 180 },
-    { x: 805, y: 225 },
+    { x: 805, y: 225, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // Read All About It's title is on its left
     { x: 770, y: 410 },
     { x: 610, y: 360 },
     { x: 450, y: 420 },
@@ -64,8 +89,8 @@ const SAGA_1: SagaMap = {
     { x: 120, y: 430 },
     { x: 250, y: 585 },
     { x: 425, y: 620 },
-    { x: 545, y: 565 },
-    { x: 660, y: 618 },
+    { x: 545, y: 565, ribbon: { side: 'left', lift: 4, tilt: 0 } }, // level, between its own peek note and page 13's grade
+    { x: 660, y: 618, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // Lights Out's title and nines are on its left
   ],
   trailSegments: [
     'M80,160 C130,120 170,100 220,110',
@@ -88,7 +113,7 @@ const SAGA_1: SagaMap = {
   finale: null,
 };
 
-const SAGA_2_SLOTS: readonly XYPoint[] = [
+const SAGA_2_SLOTS: readonly LevelSlot[] = [
   // Breaking Up
   { x: 90, y: 160 },
   { x: 255, y: 110 },

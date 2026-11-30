@@ -87,20 +87,26 @@ const ZONES = ['var(--healthy)', 'var(--busy)', 'var(--failing)'];
 
 const TEXT: Audit[] = [
   // Rewards and progression.
-  // The staff ID on the contents page: the band, the rank, the ladder, the next promotion, nines and badges.
+  // The staff ID on the contents page: the band, the rank and the next one up, what earns it, the nines, the buttons
+  // to its panels, and the career ladder's panel.
   { selector: '.id-card__band', on: ['var(--blue-pen-strong)'] },
   { selector: '.id-card__label', on: ['var(--paper-card)'] },
   { selector: '.id-card__rank', on: ['var(--paper-card)'] },
   { selector: '.id-card__stamp', on: ['var(--paper-card)'] },
-  { selector: '.id-card__rung', on: ['var(--paper-card)'] },
-  { selector: ".id-card__rung[data-state='ahead']", on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.id-card__up', on: ['var(--paper-card)'] },
   { selector: '.id-card__next-step', on: ['var(--paper-card)'] },
-  { selector: '.id-card__next-step:hover', on: ['var(--paper-card)'], inheritsSize: 'var(--text-lg)' },
+  { selector: '.id-card__next-step:hover', on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
   { selector: '.id-card__progress-text', on: ['var(--paper-card)'] },
   { selector: '.id-card__nines', on: ['var(--paper-card)'] },
-  { selector: '.id-card__count', on: ['var(--paper-card)'], colors: ['var(--text)'] },
+  { selector: '.id-card__count', on: ['var(--paper-card)'], colors: ['var(--text)', 'var(--blue-pen)'] },
   { selector: '.id-card__opens', on: ['var(--paper-card)'] },
-  { selector: '.id-card__how', on: ['var(--paper-card)'] },
+  { selector: '.id-card__open', on: ['var(--paper-card)'] },
+  { selector: '.id-card__open:hover', on: ['var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
+  { selector: '.id-card__panel-title', on: ['var(--paper-card)'], colors: ['var(--text)'] },
+  { selector: '.id-card__rung-title', on: ['var(--paper-card)'] },
+  { selector: ".id-card__rung[data-state='ahead'] .id-card__rung-title", on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.id-card__rung-you', on: ['var(--paper-card)'], inheritsSize: 'var(--text-md)' },
+  { selector: '.id-card__rung-by', on: ['var(--paper-card)'] },
   // The selected page's card: its record.
   { selector: '.index-card__status', on: ['var(--paper-card)'] },
   ...['mastered', 'star', 'pass', 'fail', 'locked', 'unplayed'].map((grade) => ({
@@ -109,6 +115,7 @@ const TEXT: Audit[] = [
     inheritsSize: 'var(--text-md)',
   })),
   { selector: '.index-card__peeked', on: ['var(--paper-card)'] },
+  { selector: '.index-card__briefing', on: ['var(--paper-card)'] },
   { selector: '.index-card__badges', on: ['var(--paper-card)'] },
   { selector: '.index-card__badges-label', on: ['var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
   { selector: '.sound-toggle__state', on: ['var(--paper)', 'var(--paper-card)'], inheritsSize: 'var(--text-sm)' },
@@ -126,7 +133,11 @@ const TEXT: Audit[] = [
   { selector: '.locked-level__concept', on: ['var(--paper)'], colors: ['var(--text-muted)'] },
   { selector: '.map-text--lock-note', on: ['var(--paper)'], scale: MAP_SCALE },
   { selector: '.map-text--peek', on: ['var(--paper)'], scale: MAP_SCALE },
-  { selector: '.map-stop--locked .map-text--title', on: ['var(--paper)'], inheritsSize: '17px', scale: MAP_SCALE },
+  // The map's stops: titles sit on the paper or, on the selected stop, on its highlighter swash; the "next" ribbon is
+  // lettered in paper on red pen.
+  { selector: '.map-text--title', on: ['var(--paper)', 'var(--highlighter)'], colors: ['var(--ink)'], scale: MAP_SCALE },
+  { selector: '.map-stop--locked .map-text--title', on: ['var(--paper)', 'var(--highlighter)'], inheritsSize: '17px', scale: MAP_SCALE },
+  { selector: '.map-text--ribbon', on: ['var(--red-pen)'], scale: MAP_SCALE },
   // Chapter 3: gauges (now with queue wording), the inspector's working and the nodes' live readouts.
   { selector: '.util-gauge__zone-word', on: ['var(--paper)', 'var(--paper-card)'], colors: ZONES },
   { selector: '.util-gauge--mark .util-gauge__value', on: ['var(--paper-card)'], colors: ZONES },
@@ -182,8 +193,21 @@ const TEXT: Audit[] = [
   // The briefing card and its numbers, drawn.
   { selector: '.brief-card__goal', on: ['var(--paper)'] },
   { selector: '.brief-card__goal-label', on: ['var(--highlighter)'], inheritsSize: 'var(--text-lg)' },
-  { selector: '.brief-card__margin', on: ['var(--paper)'] },
-  { selector: '.brief-card__more-toggle', on: ['var(--paper)'] },
+  { selector: '.numbers-card__fact dt', on: ['var(--paper-card)'], inheritsSize: 'var(--text-xs)' },
+  { selector: '.numbers-card__fact dd', on: ['var(--paper-card)'], inheritsSize: 'var(--text-xs)' },
+  { selector: '.numbers-card__run', on: ['var(--paper-card)'] },
+  // The briefing cutscene: the level's title, each beat's heading and words, the checklist and the controls.
+  { selector: '.cutscene__title', on: ['var(--paper)'] },
+  { selector: '.cutscene__heading', on: ['var(--paper)'] },
+  { selector: '.cutscene__text', on: ['var(--paper)'] },
+  { selector: '.cutscene__kicker', on: ['var(--paper)'] },
+  { selector: '.cutscene__goal', on: ['var(--paper)'] },
+  { selector: '.cutscene__req', on: ['var(--paper-card)'] },
+  { selector: '.cutscene__req-value', on: ['var(--paper-card)'], inheritsSize: 'var(--text-lg)' },
+  { selector: '.cutscene__step', on: ['var(--paper)'] },
+  { selector: '.cutscene__keys', on: ['var(--paper)'] },
+  { selector: '.cutscene__line .cast-line__bubble', on: ['var(--paper-card)'], colors: ['var(--text)'] },
+  { selector: '.cutscene__line--trouble .cast-line__text', on: ['var(--paper-card)'], inheritsSize: 'var(--text-xl)' },
   { selector: '.numbers-card__rate-value', on: ['var(--paper-card)'] },
   { selector: '.numbers-card__unit', on: ['var(--paper-card)'] },
   { selector: '.numbers-card__chip', on: ['var(--paper-shade)'] },
@@ -213,9 +237,7 @@ const TEXT: Audit[] = [
   { selector: '.cover__go', on: ['var(--cta)'] },
   { selector: '.cover__contents', on: ['var(--cover)'] },
   // Meeting a component: the index card, its diagram's labels (the new kind's on highlighter), Erasmus's line on its
-  // highlighter wash (checked against the full highlighter), the popup's kicker and step, and the palette's "?".
-  { selector: '.intro-dialog__kicker', on: ['var(--paper)'] },
-  { selector: '.intro-dialog__step', on: ['var(--paper)'] },
+  // highlighter wash (checked against the full highlighter), and the palette's "?".
   { selector: '.intro-card__product', on: ['var(--paper-card)'] },
   { selector: '.intro-card__concept', on: ['var(--paper-card)'] },
   { selector: '.intro-card__label', on: ['var(--paper-card)'] },

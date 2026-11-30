@@ -1,7 +1,7 @@
 import { CHAPTERS, LEVELS, type Design, type Level } from '@five-nines/sim';
 import { useMemo } from 'react';
 import type { GradedEvaluation } from '../engine/index.ts';
-import { useReducedMotion } from '../playback/useReducedMotion.ts';
+import { useReducedMotion } from '../useReducedMotion.ts';
 import { GuideLink } from '../guide/FieldGuideProvider.tsx';
 import { cast, designComparison, failoverSituation, failureStory, GradeCard, savingsSituation, story, type RewardView } from '../theme/index.ts';
 import type { Hints } from '../screens/useHints.ts';
@@ -18,6 +18,8 @@ export interface ResultsViewProps {
   onViewChange(view: ResultView): void;
   onBackToEditor(): void;
   onReplay(): void;
+  /** Plays the level's briefing cutscene again, over the result. */
+  onReplayBriefing(): void;
   /** Go to the next level; null when there is none. Only offered when this attempt passed. */
   onNextLevel: (() => void) | null;
   /** The failed run's hints, shared with the top bar's hints dialog. Null when the run passed. */
@@ -40,6 +42,7 @@ export function ResultsView({
   onViewChange,
   onBackToEditor,
   onReplay,
+  onReplayBriefing,
   onNextLevel,
   hints,
   onShowSolution,
@@ -88,6 +91,7 @@ export function ResultsView({
           failover={failover}
           onBackToEditor={onBackToEditor}
           onReplay={onReplay}
+          onReplayBriefing={onReplayBriefing}
           onShowDebrief={onShowSolution}
           solutionLabel={solutionCosts ? cast.giveUp.show : cast.giveUp.showFree}
           onNextLevel={passed ? onNextLevel : null}

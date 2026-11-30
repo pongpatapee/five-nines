@@ -1,13 +1,14 @@
 /**
- * The numbers as a picture, on the briefing card: a sparkline of the level's traffic, the work per request, an icon per
- * event (named, never timed), and a badge per requirement. Every figure is read from `levelNumbers` or the level's
- * traffic curve; the full worded numbers box sits behind "more".
+ * The numbers as a picture, on the briefing card: a sparkline of the level's traffic, the work per request and the
+ * data, an icon per event (named, never timed), and a badge per requirement. Every figure is read from `levelNumbers`
+ * or the level's traffic curve. The sidebar keeps this card as the player's reference while designing, so it holds
+ * everything the worded numbers box does; the cutscene draws its pieces one beat at a time.
  */
 import type { LevelNumbers, RunSurprise } from '@five-nines/sim';
 import { formatCount, formatDuration, formatMs, formatPercent, formatUsdPerMonth } from '../../format.ts';
 import { paint } from './ink.tsx';
-import { COMPONENT_NAMES } from './names.ts';
-import { shareText } from './numbers.tsx';
+import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
+import { bigCount, POPULARITY, shardKey, shareText } from './numbers.tsx';
 
 const W = 132;
 const H = 36;
@@ -27,7 +28,7 @@ export function sparklinePath(traffic: readonly { atSec: number; rps: number }[]
 }
 
 /** What each event is called on the card, short. */
-function eventName(surprise: RunSurprise): string {
+export function eventName(surprise: RunSurprise): string {
   switch (surprise.kind) {
     case 'crash':
       return `an ${COMPONENT_NAMES.appServer.concept} crashes`;
@@ -99,12 +100,55 @@ function EventGlyph({ kind }: { kind: RunSurprise['kind'] }) {
   );
 }
 
-export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traffic: readonly { atSec: number; rps: number }[] }) {
+type Traffic = readonly { atSec: number; rps: number }[];
+
+/** "1,000 → 5,000" and its unit, and the first spike. */
+function rateOf(numbers: LevelNumbers) {
   const { startRps, sustainedRps, spikes } = numbers.traffic;
   const per = numbers.unit === 'orders' ? 'orders/s' : 'req/s';
   const rate = startRps === sustainedRps ? formatCount(sustainedRps) : `${formatCount(startRps)} → ${formatCount(sustainedRps)}`;
-  const spike = spikes[0];
-  const r = numbers.requirements;
+  return { rate, per, spike: spikes[0] };
+}
+
+/** The traffic as a sparkline, with its start and sustained rates and its spike. */
+export function TrafficSpark({ numbers, traffic, scale = 1 }: { numbers: LevelNumbers; traffic: Traffic; scale?: number }) {
+  const { rate, per, spike } = rateOf(numbers);
+  const label = `Traffic: ${rate} ${per}${spike ? `, a spike to ${formatCount(spike.rps)} for ${spike.durationSec} s` : ''}`;
+  return (
+    <div className="numbers-card__traffic">
+      <svg className="numbers-card__spark" width={W * scale} height={H * scale} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+        <path className="numbers-card__spark-base" d={`M${PAD},${H - PAD} H${W - PAD}`} />
+        <path className="numbers-card__spark-line" d={sparklinePath(traffic)} />
+      </svg>
+      <div className="numbers-card__rate" aria-hidden>
+        <span className="numbers-card__rate-value num">{rate}</span> <span className="numbers-card__unit">{per}</span>
+        {spike && (
+          <span className="numbers-card__spike num">
+            spike {formatCount(spike.rps)} · {spike.durationSec} s
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What happens during the run, an icon and a name each, never timed. Nothing for a level with no event. */
+export function RunEvents({ numbers }: { numbers: LevelNumbers }) {
+  if (numbers.surprises.length === 0) return null;
+  return (
+    <ul className="numbers-card__events" aria-label="During the run">
+      {numbers.surprises.map((surprise) => (
+        <li key={surprise.kind === 'hotKey' ? `hotKey:${surprise.label}` : surprise.kind} className="numbers-card__event">
+          <EventGlyph kind={surprise.kind} />
+          {eventName(surprise)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The work per request as chips: CPU, the media share, the users' spread, the read share and the provider's limits. */
+export function WorkChips({ numbers }: { numbers: LevelNumbers }) {
   const work = [
     ...(numbers.services
       ? [
@@ -116,11 +160,89 @@ export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traff
         : [`${formatMs(numbers.cpuMsPerRequest ?? 0)} CPU ${numbers.media ? 'per page' : 'each'}`]),
     ...(numbers.media ? [numbers.media.share === 1 ? `all ${numbers.media.label}` : `${shareText(numbers.media.share)} ${numbers.media.label}`] : []),
     ...(numbers.regions ? [`users on ${numbers.regions.users.length} continents`] : []),
-    ...(numbers.data
-      ? [numbers.data.readShare === 0 ? 'all writes' : `${shareText(numbers.data.readShare)} reads`]
+    ...(numbers.data ? [numbers.data.readShare === 0 ? 'all writes' : `${shareText(numbers.data.readShare)} reads`] : []),
+    ...(numbers.payments
+      ? [`provider ≤ ${formatCount(numbers.payments.rateLimitRps)}/s`, `${formatMs(numbers.payments.latencyMs)} a charge`]
       : []),
-    ...(numbers.payments ? [`provider ≤ ${formatCount(numbers.payments.rateLimitRps)}/s`] : []),
   ];
+  return (
+    <ul className="numbers-card__work" aria-label="Each request">
+      {work.map((item) => (
+        <li key={item} className="numbers-card__chip num">
+          {item}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The data, where the level makes it matter: the keys and how popular they are, an item's size, the reads of one's
+ * own writes, and the shard keys on offer. Nothing for a level without them.
+ */
+export function DataFacts({ numbers }: { numbers: LevelNumbers }) {
+  const data = numbers.data;
+  if (!data) return null;
+  const facts: { label: string; value: string }[] = [];
+  if (data.keys) facts.push({ label: data.keys.label, value: `${bigCount(data.keys.count)}, ${POPULARITY[data.keys.popularity]}` });
+  if (data.itemKb !== null) facts.push({ label: 'item size', value: `${formatCount(data.itemKb)} KB each` });
+  if (data.readAfterWrite) {
+    facts.push({
+      label: 'own writes',
+      value: `${shareText(data.readAfterWrite.share)} of reads, about ${data.readAfterWrite.meanGapSec} s after the write`,
+    });
+  }
+  for (const key of data.shardKeys ?? []) {
+    const row = shardKey(key);
+    facts.push({ label: `shard by ${row.label}`, value: row.value });
+  }
+  if (facts.length === 0) return null;
+  return (
+    <dl className="numbers-card__data" aria-label="The data">
+      {facts.map((fact) => (
+        <div key={fact.label} className="numbers-card__fact">
+          <dt>{fact.label}</dt>
+          <dd className="num">{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * The world, in a level with regions or media: each area's share of the users and its round trip to the home region,
+ * the regions on offer, and the media objects (how many, how popular, how big). Nothing for a one-region level.
+ */
+export function WorldFacts({ numbers }: { numbers: LevelNumbers }) {
+  const facts: { label: string; value: string }[] = [];
+  const { regions, media } = numbers;
+  if (regions) {
+    const home = REGION_NAMES[regions.home].place;
+    for (const user of regions.users) {
+      facts.push({
+        label: `users in ${REGION_NAMES[user.near].areaShort}`,
+        value: `${shareText(user.share)}, ${formatMs(user.rttToHomeMs)} to ${home}`,
+      });
+    }
+    facts.push({ label: 'regions', value: regions.offered.map((region) => `${region} (${REGION_NAMES[region].place})`).join(', ') });
+  }
+  if (media) facts.push({ label: media.label, value: `${bigCount(media.count)}, ${POPULARITY[media.popularity]}, ${formatCount(media.sizeKb)} KB each` });
+  if (facts.length === 0) return null;
+  return (
+    <dl className="numbers-card__data" aria-label="Users and media">
+      {facts.map((fact) => (
+        <div key={fact.label} className="numbers-card__fact">
+          <dt>{fact.label}</dt>
+          <dd className="num">{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A badge per requirement: p99, availability, staleness, own writes, charging and the budget. */
+export function RequirementBadges({ numbers }: { numbers: LevelNumbers }) {
+  const r = numbers.requirements;
   const badges = [
     { id: 'p99', label: 'p99', value: `≤ ${formatMs(r.p99Ms)}` },
     { id: 'availability', label: 'up', value: `≥ ${formatPercent(r.availability, 1)}` },
@@ -131,49 +253,32 @@ export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traff
       : []),
     { id: 'budget', label: 'budget', value: `≤ ${formatUsdPerMonth(r.budgetUsdPerMonth)}` },
   ];
-  const trafficLabel = `Traffic: ${rate} ${per}${spike ? `, a spike to ${formatCount(spike.rps)} for ${spike.durationSec} s` : ''}`;
+  return (
+    <ul className="numbers-card__badges" aria-label="To pass">
+      {badges.map((badge) => (
+        <li key={badge.id} className="numbers-card__badge" data-requirement={badge.id}>
+          <span className="numbers-card__badge-label">{badge.label}</span>
+          <span className="numbers-card__badge-value num">{badge.value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
+/** The whole card: traffic, the work, the data, the users and media, the events, the requirements, and the run's length and timeout. */
+export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traffic: Traffic }) {
   return (
     <section className="numbers-card" aria-label="The numbers at a glance">
-      <div className="numbers-card__traffic">
-        <svg className="numbers-card__spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={trafficLabel}>
-          <path className="numbers-card__spark-base" d={`M${PAD},${H - PAD} H${W - PAD}`} />
-          <path className="numbers-card__spark-line" d={sparklinePath(traffic)} />
-        </svg>
-        <div className="numbers-card__rate" aria-hidden>
-          <span className="numbers-card__rate-value num">{rate}</span> <span className="numbers-card__unit">{per}</span>
-          {spike && (
-            <span className="numbers-card__spike num">
-              spike {formatCount(spike.rps)} · {spike.durationSec} s
-            </span>
-          )}
-        </div>
-      </div>
-      <ul className="numbers-card__work" aria-label="Each request">
-        {work.map((item) => (
-          <li key={item} className="numbers-card__chip num">
-            {item}
-          </li>
-        ))}
-      </ul>
-      {numbers.surprises.length > 0 && (
-        <ul className="numbers-card__events" aria-label="During the run">
-          {numbers.surprises.map((surprise) => (
-            <li key={surprise.kind === 'hotKey' ? `hotKey:${surprise.label}` : surprise.kind} className="numbers-card__event">
-              <EventGlyph kind={surprise.kind} />
-              {eventName(surprise)}
-            </li>
-          ))}
-        </ul>
-      )}
-      <ul className="numbers-card__badges" aria-label="To pass">
-        {badges.map((badge) => (
-          <li key={badge.id} className="numbers-card__badge" data-requirement={badge.id}>
-            <span className="numbers-card__badge-label">{badge.label}</span>
-            <span className="numbers-card__badge-value num">{badge.value}</span>
-          </li>
-        ))}
-      </ul>
+      <TrafficSpark numbers={numbers} traffic={traffic} />
+      <WorkChips numbers={numbers} />
+      <DataFacts numbers={numbers} />
+      <WorldFacts numbers={numbers} />
+      <RunEvents numbers={numbers} />
+      <RequirementBadges numbers={numbers} />
+      <p className="numbers-card__run num">
+        {formatDuration(numbers.durationSec)} run · requests time out after{' '}
+        {numbers.timeoutMs >= 1000 ? formatDuration(numbers.timeoutMs / 1000) : formatMs(numbers.timeoutMs)}
+      </p>
     </section>
   );
 }
