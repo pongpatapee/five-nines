@@ -8,7 +8,7 @@
     "Home pages must answer within 70 ms (p99)."
   ],
   "debrief": [
-    "One widget's p99 is about 50 ms. The slowest of four is slow far more often: the page's p99 is past 70 ms, and bigger servers barely move it, because the slowness is the work, not a queue.",
+    "One widget's p99 is about 50 ms. The slowest of four is slow far more often, so the page p99 passes 70 ms. Bigger servers barely help.",
     "With a 50 ms call timeout and a fallback, a straggler widget is dropped instead of waited for. The tail is cut off.",
     "In an interview: fan-out multiplies tail latency. Bound it with timeouts and partial results, or with hedged requests sent to a second replica."
   ],

@@ -8,9 +8,9 @@
     "Set the feed's call timeout and retries. Pages must answer within 250 ms (p99). A retry budget caps retries at 10% of calls."
   ],
   "debrief": [
-    "Without retries, 0.5% of pages fail. With a 50 ms timeout, ordinary slow calls time out too; each is sent again while the first copy still runs, posts tips past its limit, and then every call times out and is sent four times. It never recovers.",
+    "Without retries, 0.5% of pages fail. A 50 ms timeout resends ordinary slow calls while the first still runs; posts tips over, and every call times out.",
     "With a timeout above the callee's normal p99, only real failures are retried: half a percent more calls, and the flakiness is gone.",
-    "In an interview: set timeouts from the callee's measured latency, retry with a cap (a retry budget or a circuit breaker) and backoff with jitter. Retries on an overloaded service make it worse."
+    "In an interview: set timeouts from the callee's measured latency, cap retries (a budget or circuit breaker), back off with jitter. Retrying an overloaded service makes it worse."
   ],
   "components": [
     "appServer",

@@ -36,6 +36,7 @@ import type { EstimateResult, MentorEstimateScript, MentorLadderScript } from '.
 import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 import { bigCount } from './numbers.tsx';
 import type { FailoverSituation, FailureStory, HintTopic, LatencySituation, LevelTrap } from '../situations.ts';
+import { SAGA_2_BEFORE_RUN, SAGA_2_LEVEL_HINTS } from './hints-saga2.ts';
 
 // ---------------------------------------------------------------------------- numbers, said aloud
 
@@ -149,6 +150,14 @@ function where(story: FailureStory): string {
         : `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} its region was dark.`;
     case 'throttled':
       return `Look at ${story.nodeId}, the ${COMPONENT_NAMES.blobStorage.phrase}: from ${formatSimTime(story.firstAtSec)} it refused GETs.`;
+    case 'saturated':
+      return `Look at ${story.nodeId}'s in-flight slots: from ${formatSimTime(story.firstAtSec)} they were all taken, and it refused new requests.`;
+    case 'serviceError':
+      return `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} its own failed calls failed the requests that made them.`;
+    case 'callTimeout':
+      return `Look at the calls to ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} its callers gave up on them before it answered.`;
+    case 'gatewayLimit':
+      return `Look at ${story.nodeId}'s rate limits: from ${formatSimTime(story.firstAtSec)} it turned requests away that the level counts.`;
     case 'latency':
       if (story.slowestArea) {
         return `Look at who waited: ${usersIn(story.slowestArea.area)} had a p99 of ${formatMs(story.slowestArea.p99Ms)}, against a limit of ${formatMs(story.requiredMs)}.`;
@@ -226,6 +235,25 @@ function why(story: FailureStory): string {
       return story.behindCdn
         ? `${story.nodeId} serves at most ${formatCount(story.limitRps)} GETs a second, and the misses reached ${formatCount(story.peakGetsRps)}. The edges weren't catching enough.`
         : `${story.nodeId} serves at most ${formatCount(story.limitRps)} GETs a second, and every media request went straight to it: up to ${formatCount(story.peakGetsRps)}. It refused the rest.`;
+    case 'saturated': {
+      const wait =
+        story.callTimeoutMs === null
+          ? 'With no call timeout, a request waits as long as the service it calls takes, holding its slot all the while.'
+          : `Each call can hold a slot up to its ${formatMs(story.callTimeoutMs)} timeout.`;
+      return `${story.nodeId}'s busiest instance had up to ${formatCount(story.peakInFlight)} requests in flight against ${formatCount(story.slots)} slots. ${wait} Slots held = requests a second × seconds each is held.`;
+    }
+    case 'serviceError':
+      return story.retries > 0
+        ? `${story.nodeId} fails some calls on its own, and ${story.retries} ${story.retries === 1 ? 'retry was' : 'retries were'} not enough: ${share(story.lostShare)} of the run failed that way. A pass allows ${PASS_BUDGET}.`
+        : `${story.nodeId} fails some calls on its own, and nothing tried them again: ${share(story.lostShare)} of the run failed that way. A pass allows ${PASS_BUDGET}.`;
+    case 'callTimeout':
+      return story.timeoutMs === null
+        ? `Calls to ${story.nodeId} timed out: ${share(story.lostShare)} of the run.`
+        : `Callers give up after ${formatMs(story.timeoutMs)}, and ${story.nodeId} often took longer than that: ${share(story.lostShare)} of the run failed with nothing to fall back on.`;
+    case 'gatewayLimit': {
+      const limits = story.limits.map((l) => `${l.classId} at ${formatCount(l.rps)} a second`).join(', ');
+      return `${story.nodeId} limits ${limits || 'requests'}. Requests over a limit are refused, and these were requests the level counts: ${share(story.lostShare)} of the run.`;
+    }
     case 'latency':
       if (story.slowestArea) {
         return `None of it was waiting in a queue: it was the distance. A request from ${REGION_NAMES[story.slowestArea.area].area} pays the trip to the server and back, and no server size makes that shorter.`;
@@ -278,6 +306,14 @@ export function mentorCallout(story: FailureStory): string {
     }
     case 'throttled':
       return `${story.nodeId} was sent ${formatCount(story.peakGetsRps)} GETs a second and serves ${formatCount(story.limitRps)}. It refused the rest.`;
+    case 'saturated':
+      return `${story.nodeId} ran out of in-flight slots: ${formatCount(story.peakInFlight)} requests waiting on other services, ${formatCount(story.slots)} slots. New ones were refused.`;
+    case 'serviceError':
+      return `${story.nodeId}'s own failures reached the users: ${share(story.lostShare)} lost, and a pass allows ${PASS_BUDGET}.`;
+    case 'callTimeout':
+      return `Callers gave up on ${story.nodeId}${story.timeoutMs === null ? '' : ` after ${formatMs(story.timeoutMs)}`}, and those requests failed: ${share(story.lostShare)} of the run.`;
+    case 'gatewayLimit':
+      return `${story.nodeId} turned away requests that count: ${share(story.lostShare)} lost to its rate limits.`;
     case 'latency': {
       const head = `p99 hit ${formatMs(story.p99Ms)}, over the ${formatMs(story.requiredMs)} limit.`;
       if (story.slowestArea) return `${head} The slowest were ${usersIn(story.slowestArea.area)}, at ${formatMs(story.slowestArea.p99Ms)}: they're far away.`;
@@ -334,6 +370,26 @@ const GENERAL: Record<HintTopic, { concept: string; fix: string }> = {
     concept: `A bucket answers about ${formatCount(BLOB_STORAGE.readsPerSecPerPrefix)} GETs a second, and refuses the rest. It holds everything, but it is not built to serve every user directly.`,
     fix: 'Put a CDN in front: its edges answer the popular files, so only the misses reach the bucket.',
   },
+  saturated: {
+    concept:
+      'A server keeps only so many requests open at once. A request waiting on another service holds its slot, idle: slots held = requests a second × seconds each is held. When a callee slows, the slots run out long before the CPU does.',
+    fix: 'Set a call timeout, so a slow callee holds a slot for a bounded time, and give the callee the capacity to answer quickly.',
+  },
+  serviceError: {
+    concept:
+      'A service that fails 1 call in 200 fails 1 request in 200 that makes the call. A retry fails only if both tries do: 1 in 40,000. A call the page can do without needs no retry at all.',
+    fix: 'Retry the flaky call once or twice, with a retry budget; and where the call is optional, fall back instead of failing.',
+  },
+  callTimeout: {
+    concept:
+      'A timeout shorter than the callee normally takes turns slow answers into failures. It should cut off the rare stuck call, not the ordinary slow one.',
+    fix: 'Set the timeout above the callee\'s normal slowest answers, and retry or fall back on the calls it cuts.',
+  },
+  gatewayLimit: {
+    concept:
+      'A rate limit protects what is behind it by refusing what is over it, cheaply and at once. Every refusal is still a failure, unless that kind of request is allowed to fail.',
+    fix: 'Limit the kind of request that may fail, at a rate the services can carry, and leave the limit off the ones that count.',
+  },
   latency: {
     concept:
       'Waiting time grows roughly with 1 ÷ (1 − busy): double from 50% to 75% busy, ten times by 95%. Keep the busiest box around 70% at the peak.',
@@ -348,7 +404,7 @@ const GENERAL: Record<HintTopic, { concept: string; fix: string }> = {
 type LevelHints = Partial<Record<HintTopic, { concept: string; fix: string }>>;
 
 /** Per level: the concept as this page teaches it, and the change that fixes it here. */
-export const LEVEL_HINTS: Readonly<Record<string, LevelHints>> = {
+const SAGA_1_LEVEL_HINTS: Readonly<Record<string, LevelHints>> = {
   '01-hello-traffic': {
     overload: {
       concept:
@@ -638,22 +694,24 @@ export const LEVEL_HINTS: Readonly<Record<string, LevelHints>> = {
 const peakOf = (trap: LevelTrap) => Math.max(trap.numbers.traffic.sustainedRps, ...trap.numbers.traffic.spikes.map((s) => s.rps));
 const readsAtPeak = (trap: LevelTrap) => Math.round(peakOf(trap) * (trap.numbers.data?.readShare ?? 0));
 const writesAtPeak = (trap: LevelTrap) => peakOf(trap) - readsAtPeak(trap);
+/** CPU per request, in a level that has one figure for it (every level without services). */
+const cpuOf = (trap: LevelTrap) => trap.numbers.cpuMsPerRequest ?? 0;
 
 /**
  * Where to look and why it's hard, per level, before the player has run anything: about the level's main trap
  * (`LEVEL_TRAPS`), quoting the level's own numbers. The concept and fix rungs are the level's lines for that trap.
  */
-const BEFORE_RUN: Readonly<Record<string, { where(trap: LevelTrap): string; why(trap: LevelTrap): string }>> = {
+const SAGA_1_BEFORE_RUN: Readonly<Record<string, { where(trap: LevelTrap): string; why(trap: LevelTrap): string }>> = {
   '01-hello-traffic': {
-    where: (t) => `The one app server, at the peak: ${formatCount(peakOf(t))} requests a second, each needing ${formatMs(t.numbers.cpuMsPerRequest)} of CPU.`,
+    where: (t) => `The one app server, at the peak: ${formatCount(peakOf(t))} requests a second, each needing ${formatMs(cpuOf(t))} of CPU.`,
     why: (t) =>
-      `One vCPU finishes 1,000 ÷ ${formatCount(t.numbers.cpuMsPerRequest)} = ${formatCount(1000 / t.numbers.cpuMsPerRequest)} requests a second. Too few vCPUs and requests queue until they time out; too many and you pay for idle ones.`,
+      `One vCPU finishes 1,000 ÷ ${formatCount(cpuOf(t))} = ${formatCount(1000 / cpuOf(t))} requests a second. Too few vCPUs and requests queue until they time out; too many and you pay for idle ones.`,
   },
   '02-scale-out': {
     where: (t) => `The app tier at the peak: ${formatCount(peakOf(t))} requests a second.`,
     why: (t) => {
-      const vcpus = (peakOf(t) * t.numbers.cpuMsPerRequest) / 1000;
-      return `That's ${formatCount(peakOf(t))} × ${formatMs(t.numbers.cpuMsPerRequest)} = ${formatCount(vcpus)} vCPUs of work, and the biggest server has ${APP_SERVER_SIZES.xlarge.vcpu}. No one machine can do it.`;
+      const vcpus = (peakOf(t) * cpuOf(t)) / 1000;
+      return `That's ${formatCount(peakOf(t))} × ${formatMs(cpuOf(t))} = ${formatCount(vcpus)} vCPUs of work, and the biggest server has ${APP_SERVER_SIZES.xlarge.vcpu}. No one machine can do it.`;
     },
   },
   '03-pull-the-plug': {
@@ -740,6 +798,8 @@ function farthestUsers(trap: LevelTrap) {
 }
 
 /** The level's own lines, exported so tests can check every level has them. */
+export const LEVEL_HINTS: Readonly<Record<string, LevelHints>> = { ...SAGA_1_LEVEL_HINTS, ...SAGA_2_LEVEL_HINTS };
+const BEFORE_RUN = { ...SAGA_1_BEFORE_RUN, ...SAGA_2_BEFORE_RUN };
 export const BEFORE_RUN_HINTS = BEFORE_RUN;
 
 export const MENTOR_LADDER: MentorLadderScript = {
@@ -852,6 +912,11 @@ function ask(w: EstimateWorking, level: Level): { question: string; unit: string
     case 'vcpusForSurvivor':
       return {
         question: `Napkin first. ${formatCount(w.peakRps)} requests a second at the peak, ${formatPercent(w.mediaShare)} of them videos the CDN serves. When ${w.dark.near} goes dark, its users (${formatPercent(w.dark.share)}) move to ${w.survivor.near}, which has its own ${formatPercent(w.survivor.share)}. At ${formatMs(w.cpuMsPerRequest)} of CPU a request, how many vCPUs must ${w.survivor.near} keep busy?`,
+        unit: 'vCPUs',
+      };
+    case 'serviceVcpusAtPeak':
+      return {
+        question: `Napkin first. At the peak, ${formatCount(w.peakRps)} requests a second, and each makes ${est(w.callsPerRequest)} calls to ${w.label} on average, over all the kinds of request. Each call needs ${formatMs(w.cpuMs)} of CPU. How many vCPUs does ${w.label} keep busy?`,
         unit: 'vCPUs',
       };
   }
@@ -1071,6 +1136,11 @@ function workedStep(step: NapkinStep): WorkedStep {
       return {
         reason: 'Every other request of theirs must be answered at the edge.',
         lines: [{ sum: `100% − ${est(step.missShare)}%`, result: `${est(step.result)}%`, note: 'edge hit rate' }],
+      };
+    case 'serviceCalls':
+      return {
+        reason: `Count the calls, not the requests: every kind of request that reaches ${step.label}, times how often it calls it, weighted by its share. That's ${est(step.callsPerRequest)} calls per request.`,
+        lines: [{ sum: `${n(step.rps)} req/s × ${est(step.callsPerRequest)}`, result: `${n(step.result)} calls/s`, note: `to ${step.label}` }],
       };
     case 'dynamicTraffic':
       return {

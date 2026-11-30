@@ -4,7 +4,7 @@
   "concept": "Finale: one platform, many callers",
   "briefing": [
     "Everything Labs is a platform now. 2,000 requests a second: 58% feeds (5 ms, and three profile lookups at 10 ms), 25% user searches (20 ms), 2% video uploads (10 ms, then 200 ms of transcoding within a minute) and 15% partner bots on search.",
-    "At 1:00 the bots surge ×5. Profiles are 100,000, a few very popular. Feeds must answer within 100 ms, searches within 300 ms (p99).",
+    "At some point the bots surge ×5. Profiles are 100,000, a few very popular. Feeds must answer within 100 ms, searches within 300 ms (p99).",
     "Everything you've built in this saga, at once. $1,900 a month."
   ],
   "debrief": [

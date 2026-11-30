@@ -3,12 +3,12 @@
   "title": "Slow Lane",
   "concept": "Timeouts and fallbacks: don't wait forever on what you can live without",
   "briefing": [
-    "The Everything Feed (5 ms a page) asks the recommendations service for a 'you might like' box (20 ms a call). 1,000 pages a second, until a 30-second burst of 3,000 at 1:05.",
+    "The Everything Feed (5 ms a page) asks the recommendations service for a 'you might like' box (20 ms a call). 1,000 pages a second, with a 30-second burst of 3,000 somewhere in the run.",
     "Recommendations are nice to have: a feed without them is still a feed. But a server only has so many slots for requests in flight (25 per vCPU), and a request waiting on recommendations holds one.",
     "Recommendations for the burst would need 60 vCPUs. The budget is $1,800 a month."
   ],
   "debrief": [
-    "In the burst, recommendations fall behind and their answers take up to a second. Waiting for them, every feed request holds its slot, the feed servers run out, and the feed fails too.",
+    "In the burst, recommendations answer in up to a second. Every feed request waiting on one holds its slot, the feed runs out of slots, and fails too.",
     "With a 100 ms call timeout and a fallback, the feed gives up on a slow box and ships the page without it. 250 ms still holds too many slots.",
     "In an interview: set a timeout on every remote call, shorter than your own deadline, and decide what to serve when an optional dependency is slow."
   ],

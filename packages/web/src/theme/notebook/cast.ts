@@ -54,6 +54,10 @@ function troublemakerTease(stress: LevelStress): string {
       return `heh. ${roughly(stress.atSec)} in, I send ${formatCount(stress.peakRps)} req/s your way. all at once.`;
     case 'regionOutage':
       return `heh. ${roughly(stress.atSec)} in, I switch off your busiest region. the whole thing. lights out.`;
+    case 'serviceCrash':
+      return `heh. ${roughly(stress.atSec)} in, I feed ${stress.service} something cursed. whatever runs its code goes down with it.`;
+    case 'classSurge':
+      return `heh. ${roughly(stress.atSec)} in, I send ${formatCount(stress.factor)} times the ${stress.classLabel}. they're not even mine. probably.`;
     case 'surge':
       return `heh. traffic climbs from ${formatCount(stress.fromRps)} to ${formatCount(stress.toRps)} req/s. hope you sized up.`;
   }
@@ -84,6 +88,7 @@ const SKETCH_NOUNS: Partial<Record<DesignPart['kind'], [string, string]>> = {
   blobStorage: ['bucket', 'buckets'],
   cdn: ['CDN', 'CDNs'],
   dns: ['DNS routing', 'DNS routing'],
+  apiGateway: ['API gateway', 'API gateways'],
 };
 
 const OPTION_WORDS: Record<DesignOption, string> = {
@@ -175,6 +180,12 @@ const MENTOR_HINTS: Record<FailureReason, string> = {
     'A whole region went dark, and its users kept knocking on the door. What tells them to go somewhere else, and how soon?',
   throttled:
     'The bucket said "slow down": it serves only so many GETs a second. What could answer the popular files before they reach it?',
+  saturated:
+    "Its CPUs weren't busy: every open slot was held by a request waiting on another service. How long should it wait before giving up on a call?",
+  service_error:
+    'A service call failed, and the whole request failed with it. Was that call worth a second try, or could the page do without it?',
+  call_timeout:
+    'It gave up on calls that would have answered a moment later. Was the timeout shorter than the callee normally takes?',
 };
 
 /** Ms. Tally on the money left over. Fails get a grudging "at least". */

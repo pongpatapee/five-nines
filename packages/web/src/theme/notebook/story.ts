@@ -33,6 +33,15 @@ function spike({ traffic }: LevelNumbers): { rps: string; sec: string } {
 }
 
 const reads = (numbers: LevelNumbers) => shareText(numbers.data?.readShare ?? 0);
+/** A kind of request's share, in a level with services: "75%". */
+const classShare = (numbers: LevelNumbers, id: string) => shareText(numbers.services?.classes.find((c) => c.id === id)?.share ?? 0);
+/** A service's CPU a call, in a level with services: "20 ms". */
+const cpu = (numbers: LevelNumbers, id: string) => formatMs(numbers.services?.services.find((s) => s.id === id)?.cpuMs ?? 0);
+/** How many times one service calls another per call: "20". */
+const callCount = (numbers: LevelNumbers, from: string, to: string) =>
+  n(numbers.services?.services.find((s) => s.id === from)?.calls.find((call) => call.service === to)?.count ?? 1);
+/** "1 in 200": a service's own failure rate. */
+const flaky = (numbers: LevelNumbers, id: string) => `1 in ${n(Math.round(1 / (numbers.services?.services.find((s) => s.id === id)?.errorRate || 1)))}`;
 const writes = (numbers: LevelNumbers) => shareText(1 - (numbers.data?.readShare ?? 0));
 
 interface LevelStory {
@@ -154,6 +163,98 @@ const LEVELS: Readonly<Record<string, LevelStory>> = {
       `${climb(x)} requests a second, ${shareText(x.media?.share ?? 0)} of them videos. At some point the busiest region goes dark.`,
     sticky: { from: 'Doug, Naming Department', text: 'Final stamp of the year. Make it count.' },
   },
+
+  // Saga 2: Everything Labs splits into teams, and the teams into services.
+  '16-the-monolith': {
+    product: 'Everything App · one big program',
+    hype: 'One app. One codebase. One heartbeat. Nothing can come between us.',
+    goal: 'Keep the pages up when the export code crashes.',
+    translation: (x) => `${climb(x)} requests a second; ${classShare(x, 'exports')} are exports, and their code will crash.`,
+    sticky: { from: 'Bex, Head of Growth', text: 'An enterprise customer wants to export EVERYTHING. As a spreadsheet!!' },
+  },
+  '17-many-doors': {
+    product: 'Everything App · three teams',
+    hype: "Three teams. Three services. Total autonomy. I'll still be in every meeting.",
+    goal: 'Give each service the machines its own traffic needs, on budget.',
+    translation: (x) =>
+      `${climb(x)} requests a second. CPU a call: pages ${cpu(x, 'pages')}, search ${cpu(x, 'search')}, thumbnails ${cpu(x, 'thumbs')}.`,
+  },
+  '18-chatty-services': {
+    product: 'Everything App · the feed',
+    hype: "Our services talk to each other constantly. That's not a bug. That's culture.",
+    goal: 'Draw the service lines so feeds answer fast.',
+    translation: (x) =>
+      `Each feed asks prices ${callCount(x, 'feed', 'prices')} times, one after another; feeds must answer within ${formatMs(x.requirements.p99Ms)}.`,
+  },
+  '19-everything-app': {
+    product: 'Everything App · launch day',
+    hype: "Everything, in one app. Search. Pages. Spreadsheets. Spreadsheets are back, and they're bigger than ever.",
+    goal: 'Launch the Everything App: draw the lines between pages, prices, search and exports.',
+    translation: (x) =>
+      `${climb(x)} requests a second: ${classShare(x, 'pages')} pages, ${classShare(x, 'searches')} searches, ${classShare(x, 'exports')} exports. Exports will crash.`,
+    sticky: { from: 'Doug, Naming Department', text: 'Saga Two. New stamp, same word.' },
+  },
+  '20-slow-lane': {
+    product: 'Everything Feed · you might like',
+    hype: 'Recommendations are the soul of the feed. And the feed is the soul of the company.',
+    goal: 'Keep the feed up when recommendations get slow.',
+    translation: (x) =>
+      `${n(x.traffic.sustainedRps)} pages a second, a burst of ${spike(x).rps}; the recommendations box is optional.`,
+  },
+  '21-single-sign-on': {
+    product: 'Everything Feed · sign in once',
+    hype: 'Security is our number one priority. Everything is our number one priority.',
+    goal: 'Keep every page up when an auth server crashes, on budget.',
+    translation: (x) => `${climb(x)} requests a second, each checking its token with auth first. An auth server will crash.`,
+  },
+  '22-fan-out': {
+    product: 'Everything Feed · the home page',
+    hype: 'The home page should have everything on it. Weather. News. Stocks. Sports. Friends. Feelings, maybe.',
+    goal: 'Answer every home page within the limit, however slow its slowest widget.',
+    translation: (x) =>
+      `${climb(x)} pages a second, each asking five services at once, within ${formatMs(x.requirements.p99Ms)}.`,
+  },
+  '23-retry-storm': {
+    product: 'Everything Feed · posts',
+    hype: "Posts are the heart of the feed. Sometimes the heart skips a beat. That's passion.",
+    goal: "Fix posts' flakiness with retries, without burying posts in them.",
+    translation: (x) => `Posts fails ${flaky(x, 'posts')} calls on its own, and runs near its limit. Pages within ${formatMs(x.requirements.p99Ms)}.`,
+  },
+  '24-everything-feed': {
+    product: 'Everything Feed · launch day',
+    hype: "The feed depends on everything. Everything depends on the feed. That's synergy.",
+    goal: 'Launch the feed through an auth crash, flaky posts and slow recommendations.',
+    translation: (x) =>
+      `${n(x.traffic.sustainedRps)} pages a second, a burst of ${spike(x).rps}, within ${formatMs(x.requirements.p99Ms)}. An auth server will crash.`,
+    sticky: { from: 'Bex, Head of Growth', text: "Recommendations drive engagement!! Don't turn them off. Unless you have to." },
+  },
+  '25-rate-limited': {
+    product: 'Everything API · partners',
+    hype: 'We are opening up to partners. Their robots are our robots now. Be nice to the robots.',
+    goal: "Keep users' searches fast when a partner's bots go wild.",
+    translation: (x) => `${climb(x)} requests a second; ${classShare(x, 'bots')} are bot searches, best effort, and they will surge.`,
+  },
+  '26-hot-profiles': {
+    product: 'Everything API · profiles',
+    hype: 'Everyone wants to know about everyone. Profiles are the new feed. The feed is also the feed.',
+    goal: "Serve every author's profile fast, on budget.",
+    translation: (x) =>
+      `Each page asks profiles ${callCount(x, 'feed', 'profile')} times, ${cpu(x, 'profile')} a call. ${bigCount(x.services?.services.find((s) => s.id === 'profile')?.cacheable?.count ?? 0)} profiles; a few very popular.`,
+  },
+  '27-background-jobs': {
+    product: 'Everything API · video',
+    hype: 'Creators are the future. Their videos are long. The future is long.',
+    goal: 'Answer every upload fast, and finish each transcode before the deadline.',
+    translation: (x) =>
+      `${n(x.traffic.sustainedRps)} uploads a second, ${spike(x).rps} in a burst; a transcode takes ${cpu(x, 'transcode')} of CPU.`,
+  },
+  '28-everything-api': {
+    product: 'Everything API · launch day',
+    hype: "Everything Labs is a platform now. Platforms don't launch. They ascend.",
+    goal: 'Launch the platform: give every kind of request its own guard.',
+    translation: (x) => `${climb(x)} requests a second: feeds, searches, uploads, and partner bots that will surge.`,
+    sticky: { from: 'Doug, Naming Department', text: 'EVERYTHING API. I have run out of stamp ink twice.' },
+  },
 };
 
 /** "Europe and Asia": the users outside the home region's part of the world. */
@@ -225,6 +326,31 @@ const ALL_HANDS: Readonly<Record<string, AllHandsScene>> = {
       { kind: 'line', role: 'founder', text: 'Bex has a map. It has pins in it. Make the pins happy.' },
     ],
   },
+  // Saga 2. Each opens on one panel, as Saga 1's first and last chapters do: the stamp and a few short bubbles.
+  'breaking-up': {
+    product: 'Everything App',
+    beats: [
+      { kind: 'stamp', text: 'Everything App' },
+      { kind: 'line', role: 'founder', text: "Team. I read a blog post on the plane. We're doing microservices." },
+      { kind: 'line', role: 'founder', text: 'Every team gets its own service. Every service gets its own team. Doug is a service now.' },
+    ],
+  },
+  dependencies: {
+    product: 'Everything Feed',
+    beats: [
+      { kind: 'stamp', text: 'Everything Feed' },
+      { kind: 'line', role: 'founder', text: "The services are talking to each other. It's beautiful. Some of them are talking slowly." },
+      { kind: 'line', role: 'founder', text: 'This quarter, the Everything Feed. It needs everyone, so everyone has to show up.' },
+    ],
+  },
+  platform: {
+    product: 'Everything API',
+    beats: [
+      { kind: 'stamp', text: 'Everything API' },
+      { kind: 'line', role: 'founder', text: "We're not an app anymore. We're a platform. Other people's code calls our code." },
+      { kind: 'line', role: 'founder', text: 'Partners. Robots. Creators. Open every door. Well. Most doors.' },
+    ],
+  },
 };
 
 /** The promotion each written chapter hands out, by chapter id (`progression/promotion.ts` decides when). */
@@ -283,6 +409,47 @@ const PROMOTIONS: Readonly<Record<string, Promotion>> = {
       { kind: 'stage', text: 'Doug stamps the card once, firmly.' },
       { kind: 'stamp', text: 'Engineer' },
       { kind: 'margin', text: 'No adjectives. You earned the plain word. It is the best one there is. —E.' },
+    ],
+  },
+  // Saga 2's ladder, proposed for the owner to confirm (docs/story/everything-labs.md, "Saga 2"): after "Engineer",
+  // Chad tries to split the title into microservices too, and Doug keeps stamping the plain words a real career uses.
+  'breaking-up': {
+    title: 'Senior Engineer',
+    beats: [
+      { kind: 'stage', text: 'The gong, now run by a separate gong team. It arrives a little late.' },
+      {
+        kind: 'line',
+        role: 'founder',
+        text: 'The Everything App is in pieces, and every piece is up. I wanted to split your title into services too. Doug said no.',
+      },
+      { kind: 'stamp', text: 'Senior Engineer' },
+      { kind: 'margin', text: 'You drew lines where they bought something, and nowhere else. That is the whole skill. —E.' },
+    ],
+  },
+  dependencies: {
+    title: 'Staff Engineer',
+    beats: [
+      { kind: 'stage', text: 'The gong. It waits for the gong team, which waits for the mallet team.' },
+      {
+        kind: 'line',
+        role: 'founder',
+        text: "The feed stayed up while everything it needs fell over. You're staff now. It's like senior, but everyone asks you first.",
+      },
+      { kind: 'stamp', text: 'Staff Engineer' },
+      { kind: 'margin', text: 'Timeouts, retries with a budget, a fallback, and one dependency taken off the path. —E.' },
+    ],
+  },
+  platform: {
+    title: 'Principal Engineer',
+    beats: [
+      { kind: 'stage', text: 'Every gong at once. Doug has a new stamp. It is not bigger. It is just very clean.' },
+      {
+        kind: 'line',
+        role: 'founder',
+        text: 'Everything Labs is a platform, and the platform held. Robots, creators, all of it. You are a Principal Engineer. That one is real. I checked.',
+      },
+      { kind: 'stamp', text: 'Principal Engineer' },
+      { kind: 'margin', text: 'Every kind of request got its own guard. You think in callers now, not servers. —E.' },
     ],
   },
 };

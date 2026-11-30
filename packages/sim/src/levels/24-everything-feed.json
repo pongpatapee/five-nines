@@ -3,12 +3,12 @@
   "title": "Everything Feed",
   "concept": "Capstone: a feed that survives its dependencies",
   "briefing": [
-    "Launch day for the Everything Feed: 1,000 pages a second, and 2,000 for half a minute at 1:00. Each page checks the user's token with auth (1 ms), loads posts (14 ms, and one call in 200 fails), then asks recommendations for a box (20 ms, optional).",
-    "At 0:30 the busiest auth server crashes. In the burst, recommendations need 40 vCPUs; the budget buys 32.",
+    "Launch day for the Everything Feed: 1,000 pages a second, and a half-minute burst of 2,000. Each page checks the user's token with auth (1 ms), loads posts (14 ms, and one call in 200 fails), then asks recommendations for a box (20 ms, optional).",
+    "At some point the busiest auth server crashes. In the burst, recommendations need 40 vCPUs; the budget buys 32.",
     "Pages must answer within 300 ms (p99). $2,750 a month."
   ],
   "debrief": [
-    "Three dependencies, three answers: auth comes off the path at the gateway, flaky posts calls are retried within a budget, and slow recommendations are cut at 100 ms and left out.",
+    "Three dependencies, three answers: auth comes off the path at the gateway, flaky posts calls are retried within a budget, and slow recommendations are cut at 100 ms.",
     "Each is a decision about what the feed does when something it calls is down, flaky or slow. Without one of them, the feed inherits that failure.",
     "In an interview: for every dependency, ask what happens when it's down, slow or wrong, and design the answer: remove it, retry it, time it out, or degrade without it."
   ],
@@ -587,7 +587,7 @@
     },
     {
       "name": "One auth server",
-      "explanation": "Every page calls one auth server; when it crashes at 0:30, every page fails.",
+      "explanation": "Every page calls one auth server; when it crashes, every page fails.",
       "design": {
         "nodes": [
           {

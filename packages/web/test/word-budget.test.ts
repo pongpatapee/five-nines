@@ -55,10 +55,14 @@ function visibleBeforeMore(level: Level): string {
     .replace(/&[a-z#0-9]+;/gi, "'");
 }
 
-/** Chapters 1 and 4 open the game and its last stretch, so both are held to the budgets. */
+/** Chapters 1 and 4 open the game and its last stretch, and Saga 2 opens the second half: all are held to the budgets. */
 const BUDGETED: readonly (readonly [number, readonly string[]])[] = [
   [1, ['01-hello-traffic', '02-scale-out', '03-pull-the-plug', '11-everything-links']],
   [4, ['12-around-the-world', '13-closer-to-home', '14-lights-out', '15-everything-tube']],
+  // Saga 2 is held to them throughout.
+  [5, ['16-the-monolith', '17-many-doors', '18-chatty-services', '19-everything-app']],
+  [6, ['20-slow-lane', '21-single-sign-on', '22-fan-out', '23-retry-storm', '24-everything-feed']],
+  [7, ['25-rate-limited', '26-hot-profiles', '27-background-jobs', '28-everything-api']],
 ];
 
 for (const [number, ids] of BUDGETED) {

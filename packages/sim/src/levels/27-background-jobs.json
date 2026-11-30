@@ -4,7 +4,7 @@
   "concept": "Hand slow work to a queue, and size workers for the deadline",
   "briefing": [
     "Every video upload (10 ms to accept) needs a transcode: 500 ms of CPU, done in the background by a queue's workers. Each worker has 2 vCPUs: 4 transcodes a second.",
-    "50 uploads a second, and 150 for a minute after a creator's livestream ends at 1:00. A transcode must finish within 2 minutes of the upload.",
+    "50 uploads a second, and 150 for a minute after a creator's livestream ends. A transcode must finish within 2 minutes of the upload.",
     "Uploads must answer within 100 ms (p99). $1,400 a month."
   ],
   "debrief": [

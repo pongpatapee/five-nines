@@ -4,7 +4,7 @@
   "concept": "A dependency every request needs: take it off the path",
   "briefing": [
     "Every request checks the user's token with the auth service first (1 ms), then does its work: feeds 5 ms, profiles 10 ms. 2,000 requests a second at the peak; 70% are feeds.",
-    "At 1:00 the busiest auth server crashes. Every feed and every profile needs auth, so whatever happens to auth happens to everything.",
+    "At some point the busiest auth server crashes. Every feed and every profile needs auth, so whatever happens to auth happens to everything.",
     "The API gateway can check tokens itself, signed so no call is needed. The budget is $1,000 a month."
   ],
   "debrief": [

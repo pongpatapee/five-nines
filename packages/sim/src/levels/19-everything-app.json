@@ -4,11 +4,11 @@
   "concept": "Capstone: draw the service lines",
   "briefing": [
     "Launch day for the Everything App. 2,000 requests a second at the peak: 75% pages, 20% searches, 5% CSV exports.",
-    "A page takes 5 ms and asks prices about 10 items (1 ms each). A search takes 30 ms and must answer within 250 ms; pages within 60 ms (p99). Exports take 50 ms, are best effort, and their code crashes at 1:30.",
+    "A page takes 5 ms and asks prices about 10 items (1 ms each). A search takes 30 ms and must answer within 250 ms; pages within 60 ms (p99). Exports take 50 ms, are best effort, and at some point their code crashes.",
     "Draw the lines: what crashes alone, what talks constantly, what needs its own size. $1,800 a month."
   ],
   "debrief": [
-    "The export bug only hurts what runs its code, so exports go apart. Pages and prices talk ten times a request, so they stay together. Search gets machines for its own load.",
+    "The export bug only hurts what runs its code, so exports go apart. Pages call prices ten times a request, so they stay together. Search is sized alone.",
     "One program crashes with the export; every service apart pays ten round trips a page.",
     "In an interview: split along failure boundaries and team lines, not through every function call. Each line you draw should buy isolation or independent scaling."
   ],
@@ -248,7 +248,7 @@
   "antiSolutions": [
     {
       "name": "One program",
-      "explanation": "Every server runs the export code, so the crash at 1:30 takes them all.",
+      "explanation": "Every server runs the export code, so the crash takes them all.",
       "design": {
         "nodes": [
           {

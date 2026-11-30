@@ -13,6 +13,8 @@ import {
   nodeCostsUsdPerMonth,
   peakLoad,
   regionOf,
+  type ApiGatewaySpec,
+  type AppServerSpec,
   type Chapter,
   type ComponentKind,
   type Design,
@@ -46,6 +48,10 @@ export type LevelStress =
   | { kind: 'cacheRestart'; atSec: number }
   | { kind: 'hotKey'; atSec: number; label: string; share: number }
   | { kind: 'regionOutage'; atSec: number }
+  /** A bug crashes everything running one service. */
+  | { kind: 'serviceCrash'; atSec: number; service: string }
+  /** One kind of request surges, `factor` times its usual rate. */
+  | { kind: 'classSurge'; atSec: number; classLabel: string; factor: number }
   | { kind: 'readAfterWrite'; share: number }
   | { kind: 'staleness'; limitSec: number }
   | { kind: 'spike'; atSec: number; peakRps: number }
@@ -63,6 +69,19 @@ export function levelStress(level: Level): LevelStress | null {
       return { kind: 'hotKey', atSec: event.atSec, label: event.label, share: event.share };
     case 'regionOutage':
       return { kind: 'regionOutage', atSec: event.atSec };
+    case 'serviceCrash':
+      return {
+        kind: 'serviceCrash',
+        atSec: event.atSec,
+        service: level.workload.services?.find((service) => service.id === event.service)?.label ?? event.service,
+      };
+    case 'surge':
+      return {
+        kind: 'classSurge',
+        atSec: event.atSec,
+        classLabel: level.workload.classes?.find((c) => c.id === event.classId)?.label ?? event.classId,
+        factor: event.factor,
+      };
     case undefined:
       break;
   }
@@ -367,6 +386,10 @@ export type HintTopic =
   | 'deadline'
   | 'regionDown'
   | 'throttled'
+  | 'saturated'
+  | 'serviceError'
+  | 'callTimeout'
+  | 'gatewayLimit'
   | 'latency'
   | 'budget';
 
@@ -379,6 +402,10 @@ export const HINT_TOPICS: readonly HintTopic[] = [
   'deadline',
   'regionDown',
   'throttled',
+  'saturated',
+  'serviceError',
+  'callTimeout',
+  'gatewayLimit',
   'latency',
   'budget',
 ];
@@ -463,6 +490,44 @@ export type FailureStory =
       limitRps: number;
       /** Whether a CDN was in front of it. */
       behindCdn: boolean;
+    }
+  | {
+      /** An app server refused requests: its in-flight slots were all held by requests waiting on other services. */
+      topic: 'saturated';
+      nodeId: string;
+      firstAtSec: number;
+      /** The most requests in flight on its busiest instance, and its slots. */
+      peakInFlight: number;
+      slots: number;
+      /** Its call timeout, or null when it waits as long as the callee takes. */
+      callTimeoutMs: number | null;
+    }
+  | {
+      /** A service's own failures reached the users: nothing retried them or did without. */
+      topic: 'serviceError';
+      nodeId: string;
+      firstAtSec: number;
+      /** Retries its callers make (the most of any caller), and whether one that can do without it falls back. */
+      retries: number;
+      lostShare: number;
+    }
+  | {
+      /** Callers gave up on calls to a service after their call timeout. */
+      topic: 'callTimeout';
+      /** The service whose calls timed out. */
+      nodeId: string;
+      firstAtSec: number;
+      /** The shortest timeout a caller set on it. */
+      timeoutMs: number | null;
+      lostShare: number;
+    }
+  | {
+      /** The gateway turned requests away at a rate limit, and they counted. */
+      topic: 'gatewayLimit';
+      nodeId: string;
+      firstAtSec: number;
+      limits: readonly { classId: string; rps: number }[];
+      lostShare: number;
     }
   | {
       topic: 'latency';
@@ -588,7 +653,51 @@ export function failureStory(level: Level, design: Design, evaluation: GradedEva
         cacheRestartAtSec: restart?.atSec ?? null,
       };
     }
+    case 'saturated': {
+      let peakInFlight = 0;
+      let slots = 0;
+      for (const frame of simulation.timeline) {
+        const node = frame.nodes[cause.nodeId];
+        if (!node?.inFlight) continue;
+        if (node.inFlight >= peakInFlight) {
+          peakInFlight = node.inFlight;
+          slots = node.inFlightLimit ?? slots;
+        }
+      }
+      const spec = design.nodes.find((node): node is AppServerSpec => node.id === cause.nodeId && node.kind === 'appServer');
+      return { topic: 'saturated', nodeId: cause.nodeId, firstAtSec: cause.firstAtSec, peakInFlight, slots, callTimeoutMs: spec?.callTimeoutMs ?? null };
+    }
+    case 'service_error': {
+      const callers = callersOf(design, cause.nodeId);
+      return {
+        topic: 'serviceError',
+        nodeId: cause.nodeId,
+        firstAtSec: cause.firstAtSec,
+        retries: Math.max(0, ...callers.map((caller) => caller.retries ?? 0)),
+        lostShare: lostShare(simulation, 'service_error'),
+      };
+    }
+    case 'call_timeout': {
+      const timeouts = callersOf(design, cause.nodeId).flatMap((caller) => (caller.callTimeoutMs === undefined ? [] : [caller.callTimeoutMs]));
+      return {
+        topic: 'callTimeout',
+        nodeId: cause.nodeId,
+        firstAtSec: cause.firstAtSec,
+        timeoutMs: timeouts.length > 0 ? Math.min(...timeouts) : null,
+        lostShare: lostShare(simulation, 'call_timeout'),
+      };
+    }
     case 'rate_limited': {
+      const gateway = design.nodes.find((node): node is ApiGatewaySpec => node.id === cause.nodeId && node.kind === 'apiGateway');
+      if (gateway) {
+        return {
+          topic: 'gatewayLimit',
+          nodeId: cause.nodeId,
+          firstAtSec: cause.firstAtSec,
+          limits: Object.entries(gateway.rateLimits ?? {}).map(([classId, rps]) => ({ classId, rps })),
+          lostShare: lostShare(simulation, 'rate_limited'),
+        };
+      }
       let peakCallsRps = 0;
       for (const frame of simulation.timeline) peakCallsRps = Math.max(peakCallsRps, frame.nodes[cause.nodeId]?.arrivalRps ?? 0);
       return {
@@ -615,6 +724,19 @@ export function failureStory(level: Level, design: Design, evaluation: GradedEva
       };
     }
   }
+}
+
+/** The app servers that call `nodeId`'s services: connected to it, or to a load balancer in front of it. */
+function callersOf(design: Design, nodeId: string): AppServerSpec[] {
+  const fronts = new Set([nodeId, ...design.edges.filter((edge) => edge.to === nodeId).map((edge) => edge.from)]);
+  const callerIds = new Set(design.edges.filter((edge) => fronts.has(edge.to)).map((edge) => edge.from));
+  return design.nodes.filter((node): node is AppServerSpec => node.kind === 'appServer' && node.id !== nodeId && callerIds.has(node.id));
+}
+
+/** Requests that failed for one reason, over all requests. */
+function lostShare(simulation: SimulationResult, reason: FailureReason): number {
+  const lost = simulation.causes.filter((c) => c.reason === reason).reduce((sum, c) => sum + c.requests, 0);
+  return simulation.totalRequests > 0 ? lost / simulation.totalRequests : 0;
 }
 
 /** The area whose users had the worst p99, in a level with regions. */
@@ -710,6 +832,13 @@ function storyGuideEntry(story: FailureStory): GuideEntryId | null {
       return 'dns';
     case 'throttled':
       return 'cdn';
+    case 'saturated':
+    case 'callTimeout':
+      return 'callTimeouts';
+    case 'serviceError':
+      return 'retries';
+    case 'gatewayLimit':
+      return 'apiGateway';
     case 'latency':
       return story.slowestArea ? 'distance' : 'p99';
     case 'budget':
@@ -737,6 +866,19 @@ export const LEVEL_TRAPS: Readonly<Record<string, { topic: HintTopic; guide: Gui
   '13-closer-to-home': { topic: 'latency', guide: 'dns' },
   '14-lights-out': { topic: 'regionDown', guide: 'dns' },
   '15-everything-tube': { topic: 'throttled', guide: 'cdn' },
+  '16-the-monolith': { topic: 'crash', guide: 'services' },
+  '17-many-doors': { topic: 'overload', guide: 'services' },
+  '18-chatty-services': { topic: 'latency', guide: 'services' },
+  '19-everything-app': { topic: 'crash', guide: 'services' },
+  '20-slow-lane': { topic: 'saturated', guide: 'callTimeouts' },
+  '21-single-sign-on': { topic: 'crash', guide: 'apiGateway' },
+  '22-fan-out': { topic: 'latency', guide: 'fanOut' },
+  '23-retry-storm': { topic: 'serviceError', guide: 'retries' },
+  '24-everything-feed': { topic: 'saturated', guide: 'callTimeouts' },
+  '25-rate-limited': { topic: 'overload', guide: 'apiGateway' },
+  '26-hot-profiles': { topic: 'saturated', guide: 'cache' },
+  '27-background-jobs': { topic: 'deadline', guide: 'queue' },
+  '28-everything-api': { topic: 'overload', guide: 'apiGateway' },
 };
 
 /** A level's main trap, with the numbers the mentor's hints quote. */
