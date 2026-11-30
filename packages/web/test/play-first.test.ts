@@ -3,7 +3,7 @@
  * troublemaker's notes on the canvas, and the mentor's callout after a failed run. Each is derived from the level and
  * the run, so none can claim something the sim didn't do.
  */
-import { evaluateDesign, getLevel, type Design, type Level, type SimEvent } from '@five-nines/sim';
+import { evaluateDesign, getLevel, LEVELS, type Design, type Level, type SimEvent } from '@five-nines/sim';
 import { describe, expect, it } from 'vitest';
 import type { GradedEvaluation } from '../src/engine/index.ts';
 import { cast, designComparison, failureStory, recentStrikes, STRIKE_NOTE_SEC } from '../src/theme/index.ts';
@@ -42,6 +42,21 @@ describe('the trade-off line', () => {
     const comparison = designComparison(level3, design, { grade: 'pass' })!;
     expect(comparison.yours.spare).toBe(false);
     expect(comparison.matchesReference).toBe(false);
+  });
+
+  it('says what each server group runs, how it calls, and what the gateway limits, so Saga 2 designs read apart', () => {
+    const sketches = (id: string) => getLevel(id)!.solutions.map((s) => cast.designSketch(designComparison(getLevel(id)!, s.design, { grade: 'pass' })!.yours));
+    expect(sketches('16-the-monolith')[0]).toBe('API gateway, 2 large pages servers, load balancer + retries, 1 medium CSV export server');
+    expect(sketches('20-slow-lane')).toEqual([
+      '3 large feed servers (100 ms timeout, fallback), load balancer + retries, 2 xlarge recommendations servers',
+      '3 large feed servers (50 ms timeout, fallback), load balancer + retries, 2 xlarge recommendations servers',
+    ]);
+    expect(sketches('25-rate-limited')[0]).toMatch(/^API gateway \(bot searches ≤ 250\/s\)/);
+    // Every level's references are told apart: none reads like another.
+    for (const level of LEVELS) {
+      const texts = level.solutions.map((s) => JSON.stringify(designComparison(level, s.design, { grade: 'pass' })!.yours.parts));
+      expect(new Set(texts).size, level.id).toBe(texts.length);
+    }
   });
 });
 

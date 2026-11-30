@@ -146,6 +146,7 @@ function where(story: FailureStory): string {
     case 'deadline':
       return `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} orders in it ran out of time before being charged.`;
     case 'crash':
+      if (story.failover?.bug) return `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} every instance was down, crashed by the same bug.`;
       return story.noneLeft
         ? `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} it had no healthy instance left to send requests to.`
         : `Look at ${story.nodeId}: from ${formatSimTime(story.firstAtSec)} requests went to a crashed instance.`;

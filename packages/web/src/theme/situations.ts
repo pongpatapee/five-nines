@@ -977,10 +977,34 @@ export interface DesignPart {
   region: RegionId | null;
   /** A CDN's edge expiry. Null for every other kind. */
   ttlSec: number | null;
+  /** In a level with services: the services an app server group runs, by label. Empty elsewhere. */
+  services: readonly string[];
+  /** An app server's call settings, when it sets any: how it calls other services. Null otherwise. */
+  calls: DesignCalls | null;
+  /** A queue's workers. Null for every other kind. */
+  workers: number | null;
+  /** An API gateway's rate limits, by request class label. Empty for every other kind. */
+  rateLimits: readonly { label: string; rps: number }[];
+}
+
+/** How an app server group calls other services. */
+export interface DesignCalls {
+  timeoutMs: number | null;
+  retries: number;
+  retryBudget: boolean;
+  fallback: boolean;
 }
 
 /** A design choice beyond size and count. */
-export type DesignOption = 'replicated' | 'coalescing' | 'invalidates' | 'readYourWrites' | 'regionRetries' | 'fastChecks';
+export type DesignOption =
+  | 'replicated'
+  | 'coalescing'
+  | 'invalidates'
+  | 'readYourWrites'
+  | 'regionRetries'
+  | 'fastChecks'
+  /** An API gateway checks tokens itself. */
+  | 'tokenChecks';
 
 function designOptions(node: Design['nodes'][number]): DesignOption[] {
   if (node.kind === 'dns') {
@@ -997,7 +1021,19 @@ function designOptions(node: Design['nodes'][number]): DesignOption[] {
     ];
   }
   if (node.kind === 'readReplicas' && (node.readYourWritesSec ?? 0) > 0) return ['readYourWrites'];
+  if (node.kind === 'apiGateway' && node.tokenChecks) return ['tokenChecks'];
   return [];
+}
+
+function designCalls(node: Design['nodes'][number]): DesignCalls | null {
+  if (node.kind !== 'appServer') return null;
+  const calls = {
+    timeoutMs: node.callTimeoutMs ?? null,
+    retries: node.retries ?? 0,
+    retryBudget: (node.retries ?? 0) > 0 && node.retryBudget === true,
+    fallback: node.fallback === true,
+  };
+  return calls.timeoutMs === null && calls.retries === 0 && !calls.fallback ? null : calls;
 }
 
 /** A design boiled down to the choices it made, for comparing it with others. */
@@ -1030,6 +1066,8 @@ export function designSketch(level: Level, design: Design): DesignSketch {
       return reading === undefined || reading.utilization <= 1;
     });
   const placed = (level.workload.regions?.offered.length ?? 0) > 1;
+  const serviceLabel = (id: string) => level.workload.services?.find((service) => service.id === id)?.label ?? id;
+  const classLabel = (id: string) => level.workload.classes?.find((c) => c.id === id)?.label ?? id;
   return {
     parts: design.nodes
       .filter((node) => node.id !== CLIENTS_ID && node.kind !== 'loadBalancer')
@@ -1040,6 +1078,13 @@ export function designSketch(level: Level, design: Design): DesignSketch {
         options: designOptions(node),
         region: placed ? regionOf(node, level) : null,
         ttlSec: node.kind === 'cdn' ? node.ttlSec : null,
+        services: node.kind === 'appServer' ? (node.services ?? []).map(serviceLabel) : [],
+        calls: designCalls(node),
+        workers: node.kind === 'queue' ? node.workers : null,
+        rateLimits:
+          node.kind === 'apiGateway'
+            ? Object.entries(node.rateLimits ?? {}).map(([id, rps]) => ({ label: classLabel(id), rps }))
+            : [],
       })),
     balanced: balancers.length > 0,
     retries: balancers.some((node) => node.retryOnConnectFailure === true),
@@ -1051,7 +1096,12 @@ export function designSketch(level: Level, design: Design): DesignSketch {
 /** Two sketches make the same choices: the same parts, sizes and counts, the same flags. Cost follows from those. */
 function sameChoices(a: DesignSketch, b: DesignSketch): boolean {
   const key = (s: DesignSketch) =>
-    JSON.stringify([s.parts.map((p) => [p.kind, p.size, p.count, p.region, p.ttlSec, ...p.options]).sort(), s.balanced, s.retries, s.spare]);
+    JSON.stringify([
+      s.parts.map((p) => JSON.stringify([p.kind, p.size, p.count, p.region, p.ttlSec, p.options, p.services, p.calls, p.workers, p.rateLimits])).sort(),
+      s.balanced,
+      s.retries,
+      s.spare,
+    ]);
   return key(a) === key(b);
 }
 

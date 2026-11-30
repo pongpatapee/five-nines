@@ -18,7 +18,7 @@ import {
 } from '../../progression/index.ts';
 import { tierPercent } from '../../results/grading.ts';
 import type { BadgeCopy, CastRole, CastScript } from '../contract.ts';
-import type { DesignOption, DesignPart, DesignSketch, LevelStress, LockSituation, SavingsSituation, Strike, Verdict } from '../situations.ts';
+import type { DesignCalls, DesignOption, DesignPart, DesignSketch, LevelStress, LockSituation, SavingsSituation, Strike, Verdict } from '../situations.ts';
 import { failoverLines, MENTOR_ESTIMATE, MENTOR_LADDER, mentorCallout, mentorLatency } from './hints.ts';
 import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 
@@ -100,7 +100,17 @@ const OPTION_WORDS: Record<DesignOption, string> = {
   readYourWrites: 'read-your-writes',
   regionRetries: 'retries in another region',
   fastChecks: '10 s checks',
+  tokenChecks: 'checks tokens',
 };
+
+/** "100 ms timeout, 2 retries within a budget, fallback". */
+function callWords(calls: DesignCalls): string[] {
+  const words: string[] = [];
+  if (calls.timeoutMs !== null) words.push(`${formatMs(calls.timeoutMs)} timeout`);
+  if (calls.retries > 0) words.push(`${calls.retries} ${calls.retries === 1 ? 'retry' : 'retries'}${calls.retryBudget ? ' within a budget' : ''}`);
+  if (calls.fallback) words.push('fallback');
+  return words;
+}
 
 /** "6 medium servers (1 spare), load balancer + retries, medium database". */
 function designSketch(sketch: DesignSketch): string {
@@ -114,11 +124,19 @@ function designSketch(sketch: DesignSketch): string {
     const noun = nouns[part.count === 1 ? 0 : 1];
     const size = part.size ? `${part.size} ` : '';
     const many = part.kind === 'appServer' || part.count > 1;
-    let text = many ? `${part.count} ${size}${noun}` : `${size}${noun}`;
+    // In a level with services, say what a server group runs: "2 large pages servers", "1 medium feed + prices server".
+    const runs = part.services.length > 0 ? `${part.services.join(' + ')} ` : '';
+    let text = many ? `${part.count} ${size}${runs}${noun}` : `${size}${runs}${noun}`;
     if (part.region) text += ` in ${REGION_NAMES[part.region].place}`;
     if (part.ttlSec !== null) text += ` (TTL ${formatDurationShort(part.ttlSec)})`;
     if (part.kind === 'appServer' && sketch.spare && !part.region) text += ' (1 spare)';
-    if (part.options.length > 0) text += ` (${part.options.map((option) => OPTION_WORDS[option]).join(', ')})`;
+    const extras = [
+      ...part.options.map((option) => OPTION_WORDS[option]),
+      ...part.rateLimits.map((limit) => `${limit.label} ≤ ${formatCount(limit.rps)}/s`),
+      ...(part.calls ? callWords(part.calls) : []),
+      ...(part.workers !== null ? [`${part.workers} ${part.workers === 1 ? 'worker' : 'workers'}`] : []),
+    ];
+    if (extras.length > 0) text += ` (${extras.join(', ')})`;
     words.push(text);
     if (part.kind === 'appServer' && sketch.balanced && !balancerSaid) {
       words.push(sketch.retries ? 'load balancer + retries' : 'load balancer');
