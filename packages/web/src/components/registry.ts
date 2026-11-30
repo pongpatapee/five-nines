@@ -8,6 +8,7 @@
  * Adding a component kind means adding an entry here and in those two maps; TypeScript points out anything missing.
  */
 import {
+  API_GATEWAY,
   APP_SERVER_SIZES,
   BLOB_STORAGE,
   CACHE,
@@ -73,8 +74,20 @@ export const COMPONENTS: Registry = {
     idPrefix: 'app',
     hint: 'Runs your code. Choose a size and how many instances.',
     priceLabel: `from ${formatUsd(APP_SERVER_SIZES.small.usdPerMonth)}/mo`,
-    create: (id, level) => ({ id, kind: 'appServer', size: 'small', instances: 1, ...placed(level) }),
-    summary: (spec) => withRegion(`${spec.size} × ${spec.instances} · ${APP_SERVER_SIZES[spec.size].vcpu * spec.instances} vCPU`, spec),
+    create: (id, level) => ({ id, kind: 'appServer', size: 'small', instances: 1, ...placed(level), ...firstService(level) }),
+    summary: (spec) =>
+      withRegion(
+        [
+          spec.services && spec.services.join(' + '),
+          `${spec.size} × ${spec.instances} · ${APP_SERVER_SIZES[spec.size].vcpu * spec.instances} vCPU`,
+          spec.callTimeoutMs !== undefined && `timeout ${formatMs(spec.callTimeoutMs)}`,
+          spec.retries ? `${spec.retries} ${spec.retries === 1 ? 'retry' : 'retries'}${spec.retryBudget ? ' (budget)' : ''}` : false,
+          spec.fallback && 'fallback',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        spec,
+      ),
     copies: (spec) => spec.instances,
     follows: ['loadBalancer'],
     reference: {
@@ -94,7 +107,7 @@ export const COMPONENTS: Registry = {
     create: (id, level) => ({ id, kind: 'loadBalancer', healthCheckIntervalSec: 30, retryOnConnectFailure: false, ...placed(level) }),
     summary: (spec) => withRegion(`checks ${spec.healthCheckIntervalSec}s · retries ${spec.retryOnConnectFailure ? 'on' : 'off'}`, spec),
     copies: () => 1,
-    follows: [],
+    follows: ['apiGateway'],
     reference: {
       per: null,
       rows: [['any', `${formatMs(LOAD_BALANCER.latencyMs)} added`, formatUsdPerMonth(LOAD_BALANCER.usdPerMonth)]],
@@ -276,7 +289,45 @@ export const COMPONENTS: Registry = {
       ],
     },
   },
+
+  apiGateway: {
+    idPrefix: 'gateway',
+    hint: 'One front door: sends each path to the service that handles it. Can rate-limit a path and check tokens.',
+    priceLabel: `${formatUsd(API_GATEWAY.usdPerMonth)}/mo`,
+    create: (id, level) => ({ id, kind: 'apiGateway', ...placed(level) }),
+    summary: (spec) => {
+      const limits = Object.entries(spec.rateLimits ?? {});
+      return withRegion(
+        [
+          'routes by path',
+          ...limits.map(([classId, rps]) => `${classId} ≤ ${formatCompact(rps)}/s`),
+          spec.tokenChecks && 'checks tokens',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        spec,
+      );
+    },
+    copies: () => 1,
+    follows: [],
+    reference: {
+      per: null,
+      rows: [
+        ['any', `${formatMs(API_GATEWAY.latencyMs)} added · ${formatCompact(API_GATEWAY.maxRps)} req/s`, formatUsdPerMonth(API_GATEWAY.usdPerMonth)],
+      ],
+    },
+  },
 };
+
+/**
+ * What a new app server runs in a level with services, so it is never blank: every service where one program may run
+ * several (the monolith a page like that starts from), else the first.
+ */
+function firstService(level: Level | undefined): { services?: string[] } {
+  const services = level?.workload.services;
+  if (!services || services.length === 0) return {};
+  return { services: level?.workload.monolith ? services.map((service) => service.id) : [services[0]!.id] };
+}
 
 /**
  * Where a new machine goes: the level's home region, written on the spec when the level offers more than one, so the

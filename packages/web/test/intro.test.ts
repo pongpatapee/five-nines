@@ -47,6 +47,20 @@ describe('the introduction schedule', () => {
       ['13-closer-to-home', ['dns']],
       ['14-lights-out', []],
       ['15-everything-tube', []],
+      // Saga 2: the gateway on its first page; the cache and the queue were met in Saga 1.
+      ['16-the-monolith', ['apiGateway']],
+      ['17-many-doors', []],
+      ['18-chatty-services', []],
+      ['19-everything-app', []],
+      ['20-slow-lane', []],
+      ['21-single-sign-on', []],
+      ['22-fan-out', []],
+      ['23-retry-storm', []],
+      ['24-everything-feed', []],
+      ['25-rate-limited', []],
+      ['26-hot-profiles', []],
+      ['27-background-jobs', []],
+      ['28-everything-api', []],
     ]);
   });
 
@@ -87,6 +101,7 @@ describe('the kinds still to introduce, per player', () => {
       // The bucket first: the CDN's diagram leads to it.
       '12-around-the-world': ['blobStorage', 'cdn'],
       '13-closer-to-home': ['dns'],
+      '16-the-monolith': ['apiGateway'],
     });
   });
 

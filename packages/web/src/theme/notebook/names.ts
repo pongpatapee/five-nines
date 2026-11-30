@@ -91,6 +91,14 @@ export const COMPONENT_NAMES: Readonly<Record<NamedKind, ComponentName>> = {
     phrase: 'Route 53 DNS',
     about: "On AWS, Route 53 answers DNS lookups. Latency-based routing gives each user the nearest region, and health checks take a dead one out.",
   },
+  apiGateway: {
+    product: 'API Gateway',
+    short: 'Gateway',
+    concept: 'API gateway',
+    phrase: 'API Gateway',
+    about:
+      'On AWS, Amazon API Gateway is the one front door for many services: it routes each path to its service, throttles each route, and can check tokens before a request goes in.',
+  },
 };
 
 /** The game's three AWS regions, by where their data centres are and whose users are near. */

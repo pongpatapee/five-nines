@@ -1,0 +1,269 @@
+{
+  "id": "26-hot-profiles",
+  "title": "Hot Profiles",
+  "concept": "Caching a service's answers",
+  "briefing": [
+    "Every feed page (5 ms) shows five authors, and asks the profiles service for each one (10 ms a call). 1,000 pages a second: 5,000 profile calls.",
+    "Profiles barely change, and a few authors are on everyone's feed: 100,000 profiles, the most popular read far more than the rest. Each is 2 KB.",
+    "A cache beside the feed can keep answers it has fetched. Pages must answer within 150 ms (p99). $900 a month."
+  ],
+  "debrief": [
+    "Without a cache, profiles needs 50 vCPUs: the same popular answers computed thousands of times a second. That's three times the budget.",
+    "With a cache in front, most lookups hit memory; profiles only sees the misses, and the pages get faster too.",
+    "In an interview: cache the answers of a read-heavy service close to its callers, and pick a TTL as long as the data allows stale."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer",
+    "cache"
+  ],
+  "durationSec": 180,
+  "seed": 2626,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 100
+      },
+      {
+        "atSec": 60,
+        "rps": 1000
+      },
+      {
+        "atSec": 180,
+        "rps": 1000
+      }
+    ],
+    "services": [
+      {
+        "id": "feed",
+        "label": "feed",
+        "cpuMs": 5,
+        "calls": [
+          {
+            "service": "profile",
+            "count": 5
+          }
+        ]
+      },
+      {
+        "id": "profile",
+        "label": "profiles",
+        "cpuMs": 10,
+        "cacheable": {
+          "count": 100000,
+          "label": "profiles",
+          "zipf": 1.0,
+          "valueKb": 2
+        }
+      }
+    ],
+    "classes": [
+      {
+        "id": "feeds",
+        "label": "feeds",
+        "path": "/",
+        "share": 1,
+        "entry": "feed"
+      }
+    ]
+  },
+  "events": [],
+  "requirements": {
+    "p99Ms": 150,
+    "budgetUsdPerMonth": 900
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "profile",
+    "answer": 50
+  },
+  "solutions": [
+    {
+      "name": "A cache with a five-minute TTL",
+      "explanation": "A small cache beside the feed keeps popular profiles for five minutes; one large server takes the misses.",
+      "design": {
+        "nodes": [
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "cache",
+            "kind": "cache",
+            "size": "small",
+            "ttlSec": 300
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "profile"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "cache"
+          },
+          {
+            "from": "feed",
+            "to": "profile"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "An hour's TTL",
+      "explanation": "Profiles barely change: a bigger cache keeping them an hour misses even less.",
+      "design": {
+        "nodes": [
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "cache",
+            "kind": "cache",
+            "size": "medium",
+            "ttlSec": 3600
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "profile"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "cache"
+          },
+          {
+            "from": "feed",
+            "to": "profile"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "No cache",
+      "explanation": "5,000 calls a second at 10 ms each: 50 vCPUs of work on 8.",
+      "design": {
+        "nodes": [
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "profile"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "profile"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability",
+        "latency"
+      ]
+    },
+    {
+      "name": "Servers instead of a cache",
+      "explanation": "Four extra-large profile servers carry every call, and cost twice the budget.",
+      "design": {
+        "nodes": [
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "lb-profile",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 4,
+            "services": [
+              "profile"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-profile"
+          },
+          {
+            "from": "lb-profile",
+            "to": "profile"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "budget"
+      ]
+    }
+  ]
+}

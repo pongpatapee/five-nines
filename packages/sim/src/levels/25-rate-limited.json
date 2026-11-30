@@ -1,0 +1,330 @@
+{
+  "id": "25-rate-limited",
+  "title": "Rate Limited",
+  "concept": "Rate limiting",
+  "briefing": [
+    "Everything API opens search to partners. 2,000 requests a second: 60% pages (5 ms), 30% user searches (20 ms) and 10% searches by partners' bots, which nobody promised anything.",
+    "At some point a partner's scraper goes wild: bot traffic ×10 for a minute. Bots and users share the search servers. User searches must answer within 300 ms, pages within 100 ms (p99).",
+    "The gateway can cap any kind of request at so many a second and refuse the rest. $1,200 a month."
+  ],
+  "debrief": [
+    "Unlimited, the scraper's 2,000 extra searches a second bury the search servers, and the users' searches fail with them. Servers for the surge would cost four times the budget.",
+    "Capped at 250 a second, the bots get what they're allowed and a 429 for the rest. Users never notice.",
+    "In an interview: rate limit per client or API key at the edge (token bucket), so one caller can't take a shared service from everyone else."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer",
+    "apiGateway"
+  ],
+  "durationSec": 180,
+  "seed": 2525,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 800
+      },
+      {
+        "atSec": 20,
+        "rps": 2000
+      },
+      {
+        "atSec": 180,
+        "rps": 2000
+      }
+    ],
+    "services": [
+      {
+        "id": "pages",
+        "label": "pages",
+        "cpuMs": 5
+      },
+      {
+        "id": "search",
+        "label": "search",
+        "cpuMs": 20
+      }
+    ],
+    "classes": [
+      {
+        "id": "pages",
+        "label": "pages",
+        "path": "/",
+        "share": 0.6,
+        "entry": "pages"
+      },
+      {
+        "id": "searches",
+        "label": "user searches",
+        "path": "/search",
+        "share": 0.3,
+        "entry": "search",
+        "p99Ms": 300
+      },
+      {
+        "id": "bots",
+        "label": "bot searches",
+        "path": "/api/search",
+        "share": 0.1,
+        "entry": "search",
+        "bestEffort": true
+      }
+    ]
+  },
+  "events": [
+    {
+      "atSec": 60,
+      "kind": "surge",
+      "untilSec": 120,
+      "classId": "bots",
+      "factor": 10,
+      "label": "a partner's scraper"
+    }
+  ],
+  "requirements": {
+    "p99Ms": 100,
+    "budgetUsdPerMonth": 1200
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "search",
+    "answer": 16
+  },
+  "solutions": [
+    {
+      "name": "Cap the bots at 250 a second",
+      "explanation": "The gateway lets 250 bot searches a second through and refuses the rest. Search stays at about 70%.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "rateLimits": {
+              "bots": 250
+            }
+          },
+          {
+            "id": "pages",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "pages"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 3,
+            "services": [
+              "search"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "pages"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "Cap the bots at 100 a second",
+      "explanation": "A stricter cap: bots get less, even before the surge, and nobody minds.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "rateLimits": {
+              "bots": 100
+            }
+          },
+          {
+            "id": "pages",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "pages"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 3,
+            "services": [
+              "search"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "pages"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "No limit",
+      "explanation": "The scraper's surge reaches search, and user searches fail with the bots'.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway"
+          },
+          {
+            "id": "pages",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "pages"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 3,
+            "services": [
+              "search"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "pages"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability",
+        "latency"
+      ]
+    },
+    {
+      "name": "Servers for the surge",
+      "explanation": "Seven large search servers carry the surge, and cost far more than the budget.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway"
+          },
+          {
+            "id": "pages",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "pages"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 7,
+            "services": [
+              "search"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "pages"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "budget"
+      ]
+    }
+  ]
+}

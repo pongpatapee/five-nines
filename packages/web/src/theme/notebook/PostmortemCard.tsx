@@ -3,14 +3,15 @@ import { useEffect, useRef } from 'react';
 import { describeCause } from '../../describe.ts';
 import { formatAvailability, formatSimTime } from '../../format.ts';
 import type { PostmortemCardProps } from '../contract.ts';
-import { eventCaption, mentorHint } from '../situations.ts';
+import { eventCaption, loggedEvents, mentorHint } from '../situations.ts';
 import { NOTEBOOK_SCRIPT } from './cast.ts';
 import { CastLine } from './Characters.tsx';
 import { HandArrow, InkLoop } from './ink.tsx';
 
 /** The incident postmortem shown on the freeze-frame: a sticky note, with Erasmus's nudge underneath. */
 export function PostmortemCard(props: PostmortemCardProps) {
-  const { exhaustedAtSec, rootCause, knockOn, events: shownEvents } = props;
+  const { exhaustedAtSec, rootCause, knockOn } = props;
+  const shownEvents = loggedEvents(props.events);
   const primaryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => primaryRef.current?.focus({ preventScroll: true }), []);
 
@@ -87,7 +88,7 @@ export function PostmortemCard(props: PostmortemCardProps) {
         lead={NOTEBOOK_SCRIPT.mentorPostmortemLead}
         className="pb-postmortem__mentor"
       >
-        {mentorHint(rootCause?.reason, NOTEBOOK_SCRIPT)}
+        {props.failover?.bug ? NOTEBOOK_SCRIPT.mentorServiceCrash : mentorHint(rootCause?.reason, NOTEBOOK_SCRIPT)}
       </CastLine>
 
       <div className="pb-postmortem__actions">

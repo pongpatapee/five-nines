@@ -83,6 +83,11 @@ export const INTRO_COPY: Readonly<Record<ComponentKind, IntroCopy>> = {
     use: `Connect ${N('clients')} to ${N('dns')}, and ${N('dns')} to one ${N('loadBalancer')} in each region. Set health checks and retries in the inspector.`,
     gotcha: 'A dark region keeps getting users until the health checks notice.',
   },
+  apiGateway: {
+    what: 'One front door for many services: it reads each path and sends the request to the service that handles it.',
+    use: `Connect ${N('clients')} to the gateway, and the gateway to each service's ${N('loadBalancer')} or ${N('appServer')}. Set rate limits and token checks in the inspector.`,
+    gotcha: 'It routes, it doesn\'t spread load: a busy service still needs a load balancer.',
+  },
 };
 
 /** Section labels, short: the budget counts them. */

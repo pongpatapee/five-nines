@@ -48,6 +48,8 @@ import {
 import { cacheCapacityKeys, cacheHitRate, shardShares, ZipfKeys } from './data-model.ts';
 import { interpolate } from './math.ts';
 import { workerThroughput } from './payments.ts';
+import { projectBacklog, serviceLoads } from './service-load.ts';
+import { hasServices, requestCpuMs, serviceModel, type ServiceModel } from './services.ts';
 import type {
   CacheSpec,
   ComponentKind,
@@ -116,6 +118,10 @@ export interface NodeLoad {
   routes?: readonly { area: RegionId; share: number; targetId: string }[];
   /** Regional machines: the region they run in (levels with regions). */
   region?: RegionId;
+  /** App servers in a level with services: requests in flight on the busiest instance, and its slots. */
+  inFlight?: { slots: number; limit: number };
+  /** App servers in a level with services: calls a second each service it runs gets, all instances together. */
+  serviceRps?: Record<string, number>;
 }
 
 export interface PeakLoad {
@@ -168,6 +174,7 @@ export function peakRps(level: Level): number {
  */
 export function peakLoad(level: Level, design: Design): PeakLoad {
   const peak = peakRps(level);
+  if (hasServices(level)) return servicePeakLoad(level, design, peak);
   const crashes = level.events.some((event) => event.kind === 'instanceFailure');
   const hotKey = level.events.find((event) => event.kind === 'hotKey') ?? null;
   const restarts = level.events.some((event) => event.kind === 'cacheRestart');
@@ -182,6 +189,103 @@ export function peakLoad(level: Level, design: Design): PeakLoad {
     afterCacheRestart: restarts ? loadsAt(level, design, peak, null, null, busiestCache(design, nodes)) : null,
     afterRegionOutage: darkRegion ? { region: darkRegion, nodes: loadsAt(level, design, peak, null, null, null, darkRegion) } : null,
   };
+}
+
+/**
+ * `peakLoad` in a level with services (`service-load.ts`). A crash takes out what the engine's would: the busiest
+ * instance (of those running the event's service, if it names one), or every instance running a crashed service.
+ */
+function servicePeakLoad(level: Level, design: Design, peak: number): PeakLoad {
+  const model = serviceModel(level)!;
+  const crash = level.events.find((event) => event.kind === 'instanceFailure' || event.kind === 'serviceCrash');
+  const outage = level.events.some((event) => event.kind === 'regionOutage');
+  const at = (isDown: (nodeId: string, index: number) => boolean, darkRegion: RegionId | null) =>
+    serviceLoadsAt(level, model, design, peak, isDown, darkRegion);
+  const nodes = at(() => false, null);
+  let afterCrash: Record<string, NodeLoad> | null = null;
+  if (crash?.kind === 'serviceCrash') {
+    const runs = new Set(design.nodes.filter((node) => node.kind === 'appServer' && node.services?.includes(crash.service)).map((node) => node.id));
+    afterCrash = at((nodeId) => runs.has(nodeId), null);
+  } else if (crash?.kind === 'instanceFailure') {
+    const service = crash.target.service;
+    let busiest: { nodeId: string; load: number } | null = null;
+    for (const node of design.nodes) {
+      const load = nodes[node.id];
+      if (node.kind !== 'appServer' || !load || load.machines === 0) continue;
+      if (service !== undefined && !node.services?.includes(service)) continue;
+      if (busiest === null || load.load > busiest.load) busiest = { nodeId: node.id, load: load.load };
+    }
+    afterCrash = busiest ? at((nodeId, index) => nodeId === busiest.nodeId && index === 0, null) : nodes;
+  }
+  const darkRegion = outage ? busiestRegion(level, design, nodes) : null;
+  return {
+    peakRps: peak,
+    nodes,
+    afterCrash,
+    duringHotKey: null,
+    afterCacheRestart: null,
+    afterRegionOutage: darkRegion ? { region: darkRegion, nodes: at(() => false, darkRegion) } : null,
+  };
+}
+
+function serviceLoadsAt(
+  level: Level,
+  model: ServiceModel,
+  design: Design,
+  peak: number,
+  isDown: (nodeId: string, index: number) => boolean,
+  darkRegion: RegionId | null,
+): Record<string, NodeLoad> {
+  const byId = new Map(design.nodes.map((node) => [node.id, node]));
+  const children = new Map<string, NodeSpec[]>();
+  for (const { from, to } of design.edges) {
+    const target = byId.get(to);
+    if (target && from !== to) children.set(from, [...(children.get(from) ?? []), target]);
+  }
+  const dark = (node: NodeSpec) => darkRegion !== null && regionOf(node, level) === darkRegion;
+  const result: Record<string, NodeLoad> = {};
+  const clientTargets = design.edges.filter((edge) => edge.from === CLIENTS_ID && byId.has(edge.to)).map((edge) => byId.get(edge.to)!);
+  const entry = clientTargets.find((node) => !MEDIA_ENTRY_KINDS.includes(node.kind));
+  const mediaEntry = clientTargets.find((node) => MEDIA_ENTRY_KINDS.includes(node.kind));
+  const dynamicPeak = peak * dynamicShare(level);
+  const entries: { node: NodeSpec; share: number }[] = [];
+  if (entry?.kind === 'dns') {
+    const targets = children.get(entry.id) ?? [];
+    const lit = targets.filter((node) => !dark(node));
+    const routes: { area: RegionId; share: number; targetId: string }[] = [];
+    for (const area of userAreas(level)) {
+      const target = byDistance(area.near, lit.length > 0 ? lit : targets, (node) => regionOf(node, level)!)[0];
+      if (!target) continue;
+      routes.push({ area: area.near, share: area.share, targetId: target.id });
+      entries.push({ node: target, share: area.share });
+    }
+    result[entry.id] = { ...unmetered('dns', dynamicPeak), routes };
+  } else if (entry) {
+    entries.push({ node: entry, share: 1 });
+  }
+  serviceLoads(
+    level,
+    model,
+    design,
+    peak,
+    dynamicPeak,
+    {
+      isDown: (nodeId, index) => isDown(nodeId, index) || dark(byId.get(nodeId)!),
+      isDark: dark,
+      entries,
+      runSeconds: totalRequests(level) / Math.max(peak, 1e-9),
+    },
+    result,
+  );
+  const media = level.workload.media;
+  if (media && mediaEntry) mediaLoads(level, media, mediaEntry, peak * mediaShare(level), byId, children, result);
+  if (level.workload.regions) {
+    for (const node of design.nodes) {
+      const region = regionOf(node, level);
+      if (result[node.id] && region !== null) result[node.id]!.region = region;
+    }
+  }
+  return result;
 }
 
 /**
@@ -324,7 +428,7 @@ function loadsAt(
   for (const [id, perInstance] of arrivals) {
     const node = byId.get(id)!;
     if (node.kind !== 'appServer') continue;
-    const capacity = (APP_SERVER_SIZES[node.size].vcpu * 1000) / level.workload.cpuMsPerRequest;
+    const capacity = (APP_SERVER_SIZES[node.size].vcpu * 1000) / requestCpuMs(level);
     const upLoads = perInstance.filter((_, index) => !isDown(id, index));
     const total = perInstance.reduce((sum, rps) => sum + rps, 0);
     if (upLoads.length === 0) {
@@ -527,35 +631,35 @@ function paymentLoads(
   }
 }
 
-/**
- * The backlog of a queue over the run, second by second: orders arrive at `share` of the traffic and drain at
- * `drainRps`. An order waits for the backlog ahead of it, so the longest wait is the biggest backlog ÷ the drain rate
- * (Infinity when nothing drains and orders arrive).
- */
-function projectBacklog(level: Level, share: number, drainRps: number): { peakBacklog: number; maxWaitSec: number } {
-  let backlog = 0;
-  let peakBacklog = 0;
-  for (let t = 0; t < level.durationSec; t++) {
-    const arriving = interpolate(level.workload.traffic, t + 0.5) * share;
-    backlog = Math.max(0, backlog + arriving - drainRps);
-    peakBacklog = Math.max(peakBacklog, backlog);
-  }
-  const maxWaitSec = peakBacklog > 0 ? (drainRps > 0 ? peakBacklog / drainRps : Infinity) : 0;
-  return { peakBacklog, maxWaitSec };
-}
-
 /** Requests in the whole run: the traffic curve integrated over the level's duration. */
 export function totalRequests(level: Level): number {
-  const points = level.workload.traffic;
   const end = level.durationSec;
+  const all = trafficIntegral(level, 0, end);
+  const classes = level.workload.classes;
+  if (!classes) return all;
+  // With services: best-effort classes don't count, and a surge adds its class's extra traffic while it lasts.
+  const dynamic = dynamicShare(level);
+  let total = all * (1 - dynamic) + all * dynamic * classes.reduce((sum, c) => sum + (c.bestEffort ? 0 : c.share), 0);
+  for (const event of level.events) {
+    if (event.kind !== 'surge') continue;
+    const c = classes.find((k) => k.id === event.classId);
+    if (!c || c.bestEffort) continue;
+    total += (event.factor - 1) * c.share * dynamic * trafficIntegral(level, event.atSec, Math.min(event.untilSec, end));
+  }
+  return total;
+}
+
+/** Requests offered between two times: the traffic curve integrated, linear between points, clipped to the run. */
+function trafficIntegral(level: Level, start: number, stop: number): number {
+  const points = level.workload.traffic;
+  const end = Math.min(stop, level.durationSec);
   let total = 0;
   for (let i = 0; i < points.length; i++) {
     const a = points[i]!;
     const b = points[i + 1] ?? { atSec: Math.max(end, a.atSec), rps: a.rps };
-    const from = Math.min(a.atSec, end);
+    const from = Math.max(start, Math.min(a.atSec, end));
     const to = Math.min(b.atSec, end);
     if (to <= from) continue;
-    // Linear between the points; clipped at the end of the run.
     const rpsAt = (t: number) => a.rps + ((b.rps - a.rps) * (t - a.atSec)) / Math.max(1e-9, b.atSec - a.atSec);
     total += ((rpsAt(from) + rpsAt(to)) / 2) * (to - from);
   }

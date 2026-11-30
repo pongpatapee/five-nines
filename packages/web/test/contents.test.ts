@@ -2,10 +2,11 @@
  * The contents page: picking a page on the map (selection, not entry), the page selected on load, and the staff ID's
  * next promotion and career ladder, derived from best grades alone, and the selected page's card.
  */
-import { CHAPTERS, LEVELS, type Grade } from '@five-nines/sim';
+import { CHAPTERS, LEVELS, sagaChapters, type Grade } from '@five-nines/sim';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { SAGA_1_VIEW } from './map-fixtures.ts';
 import { campaignState, career, defaultSelection, nextChapterTarget } from '../src/screens/campaign.ts';
 import { story, theme, troublemakerTease } from '../src/theme/index.ts';
 import { stopKeyAction } from '../src/theme/notebook/CampaignMap.tsx';
@@ -18,6 +19,9 @@ const CHAPTER_2 = ['Read All About It', 'Cache Miss', 'Bank Balance'];
 const CHAPTER_3 = ['The Write Wall', 'Thundering Herd', 'Stale Prices', 'Flash Sale'];
 const CHAPTER_4 = ['Around the World', 'Closer to Home', 'Lights Out', 'Everything Tube'];
 const LADDER = ['Synergy Intern', '10x Engineer', 'Paradigm Architect', 'Chief Disruption Officer', 'Engineer'];
+const SAGA_2_LADDER = ['Engineer', 'Senior Engineer', 'Staff Engineer', 'Principal Engineer'];
+const SAGA_1 = [...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4];
+const SAGA_2 = LEVELS.slice(15).map((level) => level.title);
 
 describe('selecting a page on the map', () => {
   it('steps through the pages in play order with the arrows, and stops at the ends', () => {
@@ -48,10 +52,13 @@ describe('selecting a page on the map', () => {
         selected: 0,
         onSelect() {},
         onOpen() {},
+        saga: SAGA_1_VIEW,
+        onTurn() {},
       }),
     );
     expect(html).toContain('role="listbox"');
-    expect(html.match(/role="option"/g)).toHaveLength(LEVELS.length);
+    // One saga to a page: Saga 1's levels.
+    expect(html.match(/role="option"/g)).toHaveLength(sagaChapters(CHAPTERS, 1).flatMap((c) => c.levelIds).length);
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
     expect(html).toMatch(/aria-selected="true" tabindex="0"[^>]*aria-label="Page 1: Hello, Traffic/);
@@ -83,7 +90,11 @@ describe('the career ladder', () => {
     expect(states(passed(...CHAPTER_1))).toEqual(['earned', 'current', 'ahead', 'ahead', 'ahead']);
     expect(states(passed(...CHAPTER_1, ...CHAPTER_2))).toEqual(['earned', 'earned', 'current', 'ahead', 'ahead']);
     expect(states(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3))).toEqual(['earned', 'earned', 'earned', 'current', 'ahead']);
-    expect(states(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4))).toEqual(['earned', 'earned', 'earned', 'earned', 'current']);
+    // Past Saga 1, the card shows Saga 2's ladder, from the title the player brings into it.
+    expect(career(passed(...SAGA_1)).ladder.map((rung) => rung.title)).toEqual(SAGA_2_LADDER);
+    expect(states(passed(...SAGA_1))).toEqual(['current', 'ahead', 'ahead', 'ahead']);
+    expect(states(passed(...SAGA_1, ...SAGA_2.slice(0, 4)))).toEqual(['earned', 'current', 'ahead', 'ahead']);
+    expect(states(passed(...SAGA_1, ...SAGA_2))).toEqual(['earned', 'earned', 'earned', 'current']);
   });
 
   it('names what earns the next promotion, by the rule in progression/promotion.ts', () => {
@@ -105,7 +116,8 @@ describe('the career ladder', () => {
     });
     expect(career(passed(...CHAPTER_1, ...CHAPTER_2)).next).toMatchObject({ title: 'Chief Disruption Officer', levelTitle: 'Flash Sale' });
     expect(career(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3)).next).toMatchObject({ title: 'Engineer', levelTitle: 'Everything Tube', total: 4 });
-    expect(career(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4)).next).toBeNull();
+    expect(career(passed(...SAGA_1)).next).toMatchObject({ title: 'Senior Engineer', levelTitle: 'Everything App', chapterTitle: 'Breaking Up', total: 4 });
+    expect(career(passed(...SAGA_1, ...SAGA_2)).next).toBeNull();
   });
 
   it("points the next step at the promotion level's place on the map", () => {
@@ -182,7 +194,7 @@ describe('the staff ID card', () => {
   });
 
   it('says so at the top of the ladder, with no next step', () => {
-    const html = render(passed(...CHAPTER_1, ...CHAPTER_2, ...CHAPTER_3, ...CHAPTER_4));
+    const html = render(passed(...SAGA_1, ...SAGA_2));
     expect(html).toContain(PROFILE_CARD.top);
     expect(html).not.toContain('role="progressbar"');
   });

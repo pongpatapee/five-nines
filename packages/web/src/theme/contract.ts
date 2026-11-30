@@ -18,6 +18,7 @@ import type {
   LevelNumbers,
   NapkinSolution,
   RegionId,
+  SagaId,
   SimEvent,
 } from '@five-nines/sim';
 import type { ComponentType, ReactNode, Ref } from 'react';
@@ -77,6 +78,8 @@ export interface CastScript {
   troublemakerNote(strike: Strike): string;
   /** A crash, credited to the troublemaker on the timeline and in the postmortem's event log. */
   troublemakerCrash(nodeId: string, instance: number): string;
+  /** A service crash, credited the same way: `label` is what set off the bug, as the level words it. One line a node. */
+  troublemakerServiceCrash(nodeId: string, label: string): string;
   /** A cache restart, credited to the troublemaker the same way. */
   troublemakerCacheRestart(nodeId: string): string;
   /** A hot key, credited to the troublemaker: `label` is what turned hot, as the level words it. */
@@ -85,6 +88,8 @@ export interface CastScript {
   troublemakerRegionOutage(region: RegionId): string;
   /** The mentor's nudge for each failure reason: points at the fix without giving it away. */
   mentorHints: Readonly<Record<FailureReason, string>>;
+  /** The mentor's nudge when a service crash, not a lone instance, failed the run: no spare routes around a bug. */
+  mentorServiceCrash: string;
   /** The mentor's line when there's nothing specific to say. */
   mentorSignOff: string;
   /** The mentor's standing advice beside the campaign map. */
@@ -638,6 +643,27 @@ export interface CampaignMapProps {
   onSelect(index: number): void;
   /** Enter a level: Enter or a double-click on a stop. Called for open levels only. */
   onOpen(index: number): void;
+  /** The saga whose page the map shows: only its chapters and levels are drawn. */
+  saga: SagaView;
+  /** Turn to another saga's page. Called for open sagas only. */
+  onTurn(saga: SagaId): void;
+}
+
+/** A saga's page of the map: which, its nines, and the pages either side of it. */
+export interface SagaView {
+  id: SagaId;
+  title: string;
+  nines: NinesTotal;
+  previous: SagaTurn | null;
+  next: SagaTurn | null;
+}
+
+/** A neighbouring saga, for the page-turn corner: open, or locked until a level is passed. */
+export interface SagaTurn {
+  id: SagaId;
+  title: string;
+  /** Null when open; the title of the level whose pass opens it otherwise. */
+  lockedUntil: string | null;
 }
 
 /** A rung of the career ladder: titles below the current one are earned, those above still ahead. */
@@ -672,7 +698,9 @@ export interface ProfileCardProps {
   /** Select the next promotion's level on the map. */
   onSelectNext(): void;
   nines: NinesTotal;
-  /** The next chapter still closed by nines, or null when every chapter is open. */
+  /** Nines in the saga the map shows, when the campaign has more than one: its chapters open with these. */
+  sagaNines?: ({ title: string } & NinesTotal) | null;
+  /** The next chapter of the shown saga still closed by nines, or null when every one is open. */
   nextChapter: { number: number; title: string; needed: number; written: boolean } | null;
   badges: EarnedBadges;
   /** "p.3 Pull the Plug", for where a badge was earned. */

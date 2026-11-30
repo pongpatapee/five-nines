@@ -78,11 +78,64 @@ export const BRIEFINGS: Readonly<Record<string, BriefingCopy>> = {
   },
   '14-lights-out': {
     situation: 'Launch week. Everything Tube runs in more than one region now, and viewers in North America and Europe both count on it.',
-    problem: 'At some point a whole region goes dark, every server in it at once. DNS keeps sending viewers there until its health checks notice.',
+    problem: 'A region going dark takes every server in it. DNS keeps sending viewers there until its health checks notice.',
   },
   '15-everything-tube': {
     situation: 'Launch day. Everything Tube goes worldwide: the videos, the feed, and viewers on three continents, all at once.',
     problem:
-      'Too many video fetches for one bucket, viewers far from any one region, and at some point the busiest region goes dark. Everything you learned, together.',
+      'Too many video fetches for one bucket, and viewers far from any one region. Everything you learned, together.',
+  },
+  // Saga 2: Everything Labs breaks up.
+  '16-the-monolith': {
+    situation: 'The Everything App is one big program: the pages people use all day, and a rarely used CSV export.',
+    problem: 'The export has a bug that crashes whatever runs it. Right now every server runs it, pages included.',
+  },
+  '17-many-doors': {
+    situation: 'Chad split the app into services: pages, search and thumbnails. Every team wants the same big machines.',
+    problem: 'Each service does a different amount of work per request. Sized alike, the light ones waste money and the heavy ones drown.',
+  },
+  '18-chatty-services': {
+    situation: 'The feed now lives apart from prices, as its own service. Every feed page asks prices for many items, one after another.',
+    problem: 'A call to another server crosses the network before any work starts. Many calls in a row add up, and a bigger machine shortens none of them.',
+  },
+  '19-everything-app': {
+    situation: 'Launch day for the Everything App: pages, prices, search and the export, all behind one front door.',
+    problem: 'Pages still call prices constantly, and search needs its own room. Where should the lines between services go?',
+  },
+  '20-slow-lane': {
+    situation: 'The Everything Feed shows a box of recommendations on every page. Nice to have, never essential.',
+    problem: 'In a burst, recommendations slow to a crawl. Every feed request waiting on them holds a slot, and the feed runs out long before its CPUs do.',
+  },
+  '21-single-sign-on': {
+    situation: 'Every request now proves who the user is. Feeds and profiles both ask the auth service first.',
+    problem: 'A service every request needs fails every request when it falls over. At some point an auth server crashes.',
+  },
+  '22-fan-out': {
+    situation: 'The new home page shows five widgets at once: friends, posts, events, photos and news, each from its own service.',
+    problem: 'The page waits for the slowest widget. Each is rarely slow, but with five on every page, one of them often is.',
+  },
+  '23-retry-storm': {
+    situation: 'The feed asks the posts service for every page. Posts is busy, and now and then a call just fails.',
+    problem: 'Without retries those failures reach users. Careless retries send posts copies of its own slow calls until it buries itself.',
+  },
+  '24-everything-feed': {
+    situation: 'Launch day for the Everything Feed. It needs auth, posts and recommendations on every page.',
+    problem: 'Auth crashes, posts fails now and then, and recommendations slow down. Each can take the feed down.',
+  },
+  '25-rate-limited': {
+    situation: 'Everything API is open to partners. Their bots search the same servers your users do.',
+    problem: "At some point a partner's scraper goes wild. Unlimited, it buries search, and users' searches fail with the bots'.",
+  },
+  '26-hot-profiles': {
+    situation: 'Every feed page shows the profiles of the people in it, and asks the profile service for each one.',
+    problem: 'Most of those asks are for the same popular people, worked out again every time. Profiles falls behind, and the feed waits on it.',
+  },
+  '27-background-jobs': {
+    situation: 'Creators upload videos, and each one needs transcoding before anyone can watch it. A livestream just ended.',
+    problem: 'A transcode takes far too long to make the uploader wait. Enough workers for the rush sit idle the rest of the time.',
+  },
+  '28-everything-api': {
+    situation: 'Launch day for the Everything API: feeds, searches, uploads and partner bots, all through one gateway.',
+    problem: 'Feeds keep asking for the same profiles, and transcodes are slow. Each kind of request needs its own guard.',
   },
 };

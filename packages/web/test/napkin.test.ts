@@ -146,8 +146,14 @@ describe('the napkin question is self-contained (docs/design.md, "Estimate step"
     const numbers = levelNumbers(level);
     const text = boxText(level);
     const media = level.workload.media;
-    if (media?.share === 1) expect(text).not.toContain('CPU per');
-    else expect(text).toContain(`CPU per ${media ? 'page request' : 'request'}: ${formatMs(level.workload.cpuMsPerRequest)}`);
+    const services = level.workload.services;
+    if (services) {
+      // CPU is per service: each one's own row says it.
+      expect(text).not.toContain('CPU per');
+      for (const service of services) expect(text).toContain(`${formatMs(service.cpuMs)} CPU a call`);
+      for (const c of level.workload.classes ?? []) expect(text).toContain(c.path);
+    } else if (media?.share === 1) expect(text).not.toContain('CPU per');
+    else expect(text).toContain(`CPU per ${media ? 'page request' : 'request'}: ${formatMs(level.workload.cpuMsPerRequest ?? 0)}`);
     if (media) expect(text).toContain(`${media.objects.label}`);
     expect(text).toContain(`Request timeout: ${formatMs(level.workload.timeoutMs)}`);
     expect(text).toContain(formatCount(numbers.traffic.sustainedRps));
@@ -206,4 +212,5 @@ const SPEC_NOUNS: Record<keyof typeof COMPONENT_LABELS, string[]> = {
   blobStorage: ['storage', 'bucket'],
   cdn: ['CDN', 'edge'],
   dns: ['DNS', 'region'],
+  apiGateway: ['gateway'],
 };

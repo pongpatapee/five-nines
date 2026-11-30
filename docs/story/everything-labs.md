@@ -87,6 +87,16 @@ One promotion per chapter, handed out by the founder on the gong stage. The titl
 | During Worldwide | (being workshopped) | A whiteboard of rejected titles grows each level: "Head of Tomorrow," "VP of Yes," "Chief Officer of Officers." |
 | Everything Tube ships (end of Worldwide) | Engineer (proposed; alternative: Chief Everything Officer) | "We workshopped a lot of titles for this. Doug said no to all of them." Doug stamps the plain word: ENGINEER. Built as proposed, awaiting the owner. |
 
+**Saga 2's ladder (proposed, built, awaiting the owner).** Saga 1 ends on the joke that the plain title is the real one. Saga 2 keeps that: Chad wants to split the title into microservices too, Doug won't let him, and every rung is a plain title a real career uses. The ID card shows each saga's ladder on its own, from the title the player brings in.
+
+| When | New title | Founder's announcement |
+|---|---|---|
+| Everything App ships (end of Breaking Up) | Senior Engineer | "I wanted to split your title into services too. Doug said no." |
+| Everything Feed ships (end of Dependencies) | Staff Engineer | "You're staff now. It's like senior, but everyone asks you first." |
+| Everything API ships (end of Platform) | Principal Engineer | "That one is real. I checked." |
+
+Alternatives if the owner wants the jokes back: Senior Microservice, Distinguished Dependency, Chief Platform Officer.
+
 ## 4. Chapter-by-chapter map
 
 Renames only. Every number below is the level's JSON. "Fit" flags where the story strains. The translations in these tables were the pitch; the built ones (`story.ts`) are worded from the level's numbers and say only what the numbers box says, so they never give away the napkin answer (no "50 vCPUs" on level 2, no "48 changes a second" on level 9).
@@ -124,6 +134,18 @@ Renames only. Every number below is the level's JSON. "Fit" flags where the stor
 ### Chapter 4: Worldwide (all-hands: Everything Tube is coming)
 
 Built (`docs/design.md`, "Chapter 4"): Around the World (Everything Tube · the trailer, a CDN), Closer to Home (the home feed, three regions behind DNS), Lights Out (launch week, a region goes dark) and the Everything Tube capstone (launch day). The all-hands is one panel: Chad on video being "the new everything", going worldwide, and Bex's map of pins. Still planned as more work: **Double Charge** is an Everything Drop postmortem, and the old URL-shortener capstone's partition becomes a callback level, **Everything Links Worldwide** (short links tolerate conflicting writes: the CAP lesson design.md wanted). Capstone: **Everything Tube**. Each new component (S3 and CloudFront on page 12, Route 53 on page 13) is met as a "New tool" beat in its page's briefing cutscene, as in the earlier chapters; each level has its own situation and problem beats in `briefings.ts`.
+
+### Saga 2: Everything Labs breaks up (built, proposed for the owner)
+
+After Everything Tube, Chad reads a blog post on the plane. Saga 2 is three chapters, each opened by a one-panel all-hands of two bubbles, and each with a capstone that promotes.
+
+| Chapter | All-hands product | Chad's line | The pages |
+|---|---|---|---|
+| 5 Breaking Up | Everything App | "Team. I read a blog post on the plane. We're doing microservices." | The Monolith, Many Doors, Chatty Services, **Everything App** |
+| 6 Dependencies | Everything Feed | "The services are talking to each other. It's beautiful. Some of them are talking slowly." | Slow Lane, Single Sign-On, Fan-Out, Retry Storm, **Everything Feed** |
+| 7 Platform | Everything API | "We're not an app anymore. We're a platform. Other people's code calls our code." | Rate Limited, Hot Profiles, Background Jobs, **Everything API** |
+
+Each page's memo follows Saga 1's rules (tests enforce them): Chad states no number, Erasmus's translation uses only numbers from the numbers box, and no event is timed ("at some point", never "at 1:00"). The running jokes: Doug is a service now; the gong is run by a separate gong team and arrives a little late.
 
 ## 5. Capstone designs
 
@@ -234,3 +256,5 @@ Questions 1–6 and 8 are settled (section 0). Still open:
 6. **Ship order.** Ship Links first and the other capstones as the engine catches up, or hold them all?
 7. **The final title.** Built as "Engineer", Doug's plain stamp; "Chief Everything Officer" is the alternative. Owner to confirm.
 8. **Smudge** as production itself rather than a coworker (recommended, to keep "no villain" true)?
+9. **Saga 2's ladder.** Built as Senior, Staff and Principal Engineer (section 3). Owner to confirm, or pick joke titles.
+10. **Saga 2's unlock.** Built as "pass Everything Tube". Alternatives: a Saga 1 nines total, or open from the start.

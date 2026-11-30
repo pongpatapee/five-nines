@@ -1,4 +1,4 @@
-import { CHAPTERS, designCostUsdPerMonth, evaluateDesign, getLevel, isWritten, LEVELS, type Chapter, type Design, type Evaluation, type Grade } from '@five-nines/sim';
+import { CHAPTERS, designCostUsdPerMonth, evaluateDesign, getLevel, isWritten, LEVELS, SAGAS, sagaChapters, type Chapter, type Design, type Evaluation, type Grade } from '@five-nines/sim';
 import { describe, expect, it } from 'vitest';
 import {
   awardBadges,
@@ -23,6 +23,7 @@ import {
   earnedPromotionIds,
   nextPromotion,
   promotionLevelId,
+  sagaAccess,
 } from '../src/progression/index.ts';
 
 type Graded = Extract<Evaluation, { status: 'graded' }>;
@@ -65,25 +66,47 @@ describe('nines', () => {
 });
 
 describe('unlocks', () => {
-  it('has a threshold for every chapter, rising, with the first chapter open', () => {
-    const thresholds = CHAPTERS.map((chapter) => CHAPTER_UNLOCK_NINES[chapter.id]);
-    expect(thresholds.every((n) => typeof n === 'number')).toBe(true);
-    expect(thresholds[0]).toBe(0);
-    for (let i = 1; i < thresholds.length; i++) expect(thresholds[i]!).toBeGreaterThan(thresholds[i - 1]!);
+  it("has a threshold for every chapter, rising within each saga, with each saga's first chapter open", () => {
+    for (const saga of SAGAS) {
+      const thresholds = sagaChapters(CHAPTERS, saga.id).map((chapter) => CHAPTER_UNLOCK_NINES[chapter.id]);
+      expect(thresholds.every((n) => typeof n === 'number')).toBe(true);
+      expect(thresholds[0]).toBe(0);
+      for (let i = 1; i < thresholds.length; i++) expect(thresholds[i]!).toBeGreaterThan(thresholds[i - 1]!);
+    }
   });
 
-  it('asks for more than passes alone, but less than everything, before each chapter', () => {
-    let passes = 0;
-    let most = 0;
-    for (const chapter of CHAPTERS) {
-      const needed = CHAPTER_UNLOCK_NINES[chapter.id]!;
-      if (needed > 0) {
-        expect(needed, chapter.id).toBeGreaterThan(passes);
-        expect(needed, chapter.id).toBeLessThan(most);
+  it("asks for more than passes alone, but less than everything, before each chapter, counting its saga's nines", () => {
+    for (const saga of SAGAS) {
+      let passes = 0;
+      let most = 0;
+      for (const chapter of sagaChapters(CHAPTERS, saga.id)) {
+        const needed = CHAPTER_UNLOCK_NINES[chapter.id]!;
+        if (needed > 0) {
+          expect(needed, chapter.id).toBeGreaterThan(passes);
+          expect(needed, chapter.id).toBeLessThan(most);
+        }
+        passes += chapter.levelIds.length * 3;
+        most += chapter.levelIds.length * 5;
       }
-      passes += chapter.levelIds.length * 3;
-      most += chapter.levelIds.length * 5;
     }
+  });
+
+  it("counts a chapter's nines in its own saga only", () => {
+    // Every Saga 1 page mastered still opens no Saga 2 chapter past the first: its bars count Saga 2's nines.
+    const best = Object.fromEntries(sagaChapters(CHAPTERS, 1).flatMap((c) => c.levelIds).map((id) => [id, 'mastered' as const]));
+    expect(chapterAccess(CHAPTERS, { best }, 'breaking-up').kind).toBe('open');
+    expect(chapterAccess(CHAPTERS, { best }, 'dependencies')).toEqual({ kind: 'locked', needed: 13, have: 0 });
+  });
+
+  it('opens Saga 2 when Everything Tube is passed, or with the escape hatch', () => {
+    expect(sagaAccess(CHAPTERS, { best: {} }, 1)).toEqual({ kind: 'open' });
+    expect(sagaAccess(CHAPTERS, { best: {} }, 2)).toEqual({ kind: 'locked', levelId: '15-everything-tube' });
+    expect(sagaAccess(CHAPTERS, { best: { '15-everything-tube': 'fail' } }, 2).kind).toBe('locked');
+    expect(sagaAccess(CHAPTERS, { best: { '15-everything-tube': 'pass' } }, 2).kind).toBe('open');
+    expect(sagaAccess(CHAPTERS, { best: {}, unlockAll: true }, 2).kind).toBe('open');
+    // The first Saga 2 page needs the Saga 1 capstone passed, like any next page.
+    expect(levelAccess(CHAPTERS, { best: {} }, '16-the-monolith')).toMatchObject({ kind: 'previousLevel' });
+    expect(levelAccess(CHAPTERS, { best: Object.fromEntries(sagaChapters(CHAPTERS, 1).flatMap((c) => c.levelIds).map((id) => [id, 'pass' as const])) }, '16-the-monolith').kind).toBe('open');
   });
 
   it('opens only the first level of a fresh save', () => {
@@ -309,6 +332,14 @@ describe('promotions', () => {
   });
 
   it('promotes at the end of every written chapter of the real campaign: Links ends chapter 1', () => {
-    expect(CHAPTERS.filter(isWritten).map(promotionLevelId)).toEqual(['11-everything-links', '06-bank-balance', '10-flash-sale', '15-everything-tube']);
+    expect(CHAPTERS.filter(isWritten).map(promotionLevelId)).toEqual([
+      '11-everything-links',
+      '06-bank-balance',
+      '10-flash-sale',
+      '15-everything-tube',
+      '19-everything-app',
+      '24-everything-feed',
+      '28-everything-api',
+    ]);
   });
 });

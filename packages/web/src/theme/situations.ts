@@ -13,6 +13,8 @@ import {
   nodeCostsUsdPerMonth,
   peakLoad,
   regionOf,
+  type ApiGatewaySpec,
+  type AppServerSpec,
   type Chapter,
   type ComponentKind,
   type Design,
@@ -46,6 +48,10 @@ export type LevelStress =
   | { kind: 'cacheRestart' }
   | { kind: 'hotKey'; label: string; share: number }
   | { kind: 'regionOutage' }
+  /** A bug crashes everything running one service. */
+  | { kind: 'serviceCrash'; service: string }
+  /** One kind of request surges, `factor` times its usual rate. */
+  | { kind: 'classSurge'; classLabel: string; factor: number }
   | { kind: 'readAfterWrite'; share: number }
   | { kind: 'staleness'; limitSec: number }
   | { kind: 'spike'; peakRps: number }
@@ -63,6 +69,17 @@ export function levelStress(level: Level): LevelStress | null {
       return { kind: 'hotKey', label: event.label, share: event.share };
     case 'regionOutage':
       return { kind: 'regionOutage' };
+    case 'serviceCrash':
+      return {
+        kind: 'serviceCrash',
+        service: level.workload.services?.find((service) => service.id === event.service)?.label ?? event.service,
+      };
+    case 'surge':
+      return {
+        kind: 'classSurge',
+        classLabel: level.workload.classes?.find((c) => c.id === event.classId)?.label ?? event.classId,
+        factor: event.factor,
+      };
     case undefined:
       break;
   }
@@ -139,6 +156,8 @@ export function checkSummary(issues: readonly DesignIssue[]): CheckSummary {
  */
 export function eventCaption(event: SimEvent, script: CastScript): { text: string; byTroublemaker: boolean } {
   if (event.kind === 'instanceFailed' && event.instance !== undefined) {
+    // A service crash (a bug in code every copy runs) carries its label; a lone instance failure doesn't.
+    if (event.label !== undefined) return { text: script.troublemakerServiceCrash(event.nodeId, event.label), byTroublemaker: true };
     return { text: script.troublemakerCrash(event.nodeId, event.instance), byTroublemaker: true };
   }
   if (event.kind === 'cacheRestarted') {
@@ -153,9 +172,25 @@ export function eventCaption(event: SimEvent, script: CastScript): { text: strin
   return { text: event.message, byTroublemaker: false };
 }
 
+/**
+ * The events worth a line in a log: a service crash takes every instance running the code at once, and the engine logs
+ * each; the log keeps the first per node, whose caption speaks for all of them.
+ */
+export function loggedEvents(events: readonly SimEvent[]): SimEvent[] {
+  const seen = new Set<string>();
+  return events.filter((event) => {
+    if (event.kind !== 'instanceFailed' || event.label === undefined) return true;
+    const key = `${event.atSec}|${event.nodeId}|${event.label}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** A scripted event the troublemaker caused, pinned to the node it struck, for its note on the canvas. */
 export type Strike =
-  | { kind: 'crash'; nodeId: string; instance: number; atSec: number }
+  /** `bug`: the service crash that took it, as the level words it, when a bug rather than a lone failure did. */
+  | { kind: 'crash'; nodeId: string; instance: number; atSec: number; bug?: string }
   | { kind: 'cacheRestart'; nodeId: string; atSec: number }
   | { kind: 'hotKey'; nodeId: string; label: string; atSec: number }
   | { kind: 'regionOutage'; nodeId: string; region: RegionId; atSec: number };
@@ -180,7 +215,7 @@ export function recentStrikes(events: readonly SimEvent[], timeSec: number, desi
     if (event.atSec > timeSec || timeSec - event.atSec > STRIKE_NOTE_SEC) continue;
     let strike: Strike | null = null;
     if (event.kind === 'instanceFailed' && event.instance !== undefined) {
-      strike = { kind: 'crash', nodeId: event.nodeId, instance: event.instance, atSec: event.atSec };
+      strike = { kind: 'crash', nodeId: event.nodeId, instance: event.instance, atSec: event.atSec, ...(event.label ? { bug: event.label } : {}) };
     } else if (event.kind === 'cacheRestarted') {
       strike = { kind: 'cacheRestart', nodeId: event.nodeId, atSec: event.atSec };
     } else if (event.kind === 'hotKeyStarted' && event.label !== undefined && dataNode) {
@@ -284,6 +319,11 @@ export interface FailoverSituation {
   lostShare: number;
   /** The moment this describes: the freeze-frame, or the end of the run. */
   asOfSec: number;
+  /**
+   * The bug that crashed it, as the level words it, when a service crash took every instance running that code
+   * rather than one instance failing. A spare or a retry can't route around that.
+   */
+  bug: string | null;
   /** Whether this describes the whole run (the grade card) rather than a moment in it (the freeze-frame). */
   wholeRun: boolean;
 }
@@ -323,9 +363,14 @@ export function failoverSituation(
   const until = asOfSec === undefined ? end : Math.min(end, asOfSec);
   let lostRequests: number;
   let offered: number;
+  // A service crash downs every instance at once: what is lost is also what found none left behind the balancer.
+  const bug = crash.label !== undefined;
   if (asOfSec === undefined) {
     lostRequests = simulation.causes
-      .filter((cause) => cause.nodeId === crash.nodeId && cause.reason === 'instance_down')
+      .filter(
+        (cause) =>
+          (cause.nodeId === crash.nodeId && cause.reason === 'instance_down') || (bug && cause.reason === 'no_healthy_backend'),
+      )
       .reduce((sum, cause) => sum + cause.requests, 0);
     offered = simulation.totalRequests;
   } else {
@@ -334,7 +379,8 @@ export function failoverSituation(
     for (const frame of simulation.timeline) {
       if (frame.atSec >= until) break;
       offered += frame.offeredRps;
-      if (frame.atSec >= Math.floor(crash.atSec)) lostRequests += frame.nodes[crash.nodeId]?.failedRps ?? 0;
+      if (frame.atSec < Math.floor(crash.atSec)) continue;
+      lostRequests += bug ? frame.failedRps : (frame.nodes[crash.nodeId]?.failedRps ?? 0);
     }
   }
 
@@ -352,6 +398,7 @@ export function failoverSituation(
     lostShare: offered > 0 ? lostRequests / offered : 0,
     asOfSec: asOfSec === undefined ? end : until,
     wholeRun: asOfSec === undefined,
+    bug: crash.label ?? null,
   };
 }
 
@@ -367,6 +414,10 @@ export type HintTopic =
   | 'deadline'
   | 'regionDown'
   | 'throttled'
+  | 'saturated'
+  | 'serviceError'
+  | 'callTimeout'
+  | 'gatewayLimit'
   | 'latency'
   | 'budget';
 
@@ -379,6 +430,10 @@ export const HINT_TOPICS: readonly HintTopic[] = [
   'deadline',
   'regionDown',
   'throttled',
+  'saturated',
+  'serviceError',
+  'callTimeout',
+  'gatewayLimit',
   'latency',
   'budget',
 ];
@@ -463,6 +518,44 @@ export type FailureStory =
       limitRps: number;
       /** Whether a CDN was in front of it. */
       behindCdn: boolean;
+    }
+  | {
+      /** An app server refused requests: its in-flight slots were all held by requests waiting on other services. */
+      topic: 'saturated';
+      nodeId: string;
+      firstAtSec: number;
+      /** The most requests in flight on its busiest instance, and its slots. */
+      peakInFlight: number;
+      slots: number;
+      /** Its call timeout, or null when it waits as long as the callee takes. */
+      callTimeoutMs: number | null;
+    }
+  | {
+      /** A service's own failures reached the users: nothing retried them or did without. */
+      topic: 'serviceError';
+      nodeId: string;
+      firstAtSec: number;
+      /** Retries its callers make (the most of any caller), and whether one that can do without it falls back. */
+      retries: number;
+      lostShare: number;
+    }
+  | {
+      /** Callers gave up on calls to a service after their call timeout. */
+      topic: 'callTimeout';
+      /** The service whose calls timed out. */
+      nodeId: string;
+      firstAtSec: number;
+      /** The shortest timeout a caller set on it. */
+      timeoutMs: number | null;
+      lostShare: number;
+    }
+  | {
+      /** The gateway turned requests away at a rate limit, and they counted. */
+      topic: 'gatewayLimit';
+      nodeId: string;
+      firstAtSec: number;
+      limits: readonly { classId: string; rps: number }[];
+      lostShare: number;
     }
   | {
       topic: 'latency';
@@ -588,7 +681,51 @@ export function failureStory(level: Level, design: Design, evaluation: GradedEva
         cacheRestartAtSec: restart?.atSec ?? null,
       };
     }
+    case 'saturated': {
+      let peakInFlight = 0;
+      let slots = 0;
+      for (const frame of simulation.timeline) {
+        const node = frame.nodes[cause.nodeId];
+        if (!node?.inFlight) continue;
+        if (node.inFlight >= peakInFlight) {
+          peakInFlight = node.inFlight;
+          slots = node.inFlightLimit ?? slots;
+        }
+      }
+      const spec = design.nodes.find((node): node is AppServerSpec => node.id === cause.nodeId && node.kind === 'appServer');
+      return { topic: 'saturated', nodeId: cause.nodeId, firstAtSec: cause.firstAtSec, peakInFlight, slots, callTimeoutMs: spec?.callTimeoutMs ?? null };
+    }
+    case 'service_error': {
+      const callers = callersOf(design, cause.nodeId);
+      return {
+        topic: 'serviceError',
+        nodeId: cause.nodeId,
+        firstAtSec: cause.firstAtSec,
+        retries: Math.max(0, ...callers.map((caller) => caller.retries ?? 0)),
+        lostShare: lostShare(simulation, 'service_error'),
+      };
+    }
+    case 'call_timeout': {
+      const timeouts = callersOf(design, cause.nodeId).flatMap((caller) => (caller.callTimeoutMs === undefined ? [] : [caller.callTimeoutMs]));
+      return {
+        topic: 'callTimeout',
+        nodeId: cause.nodeId,
+        firstAtSec: cause.firstAtSec,
+        timeoutMs: timeouts.length > 0 ? Math.min(...timeouts) : null,
+        lostShare: lostShare(simulation, 'call_timeout'),
+      };
+    }
     case 'rate_limited': {
+      const gateway = design.nodes.find((node): node is ApiGatewaySpec => node.id === cause.nodeId && node.kind === 'apiGateway');
+      if (gateway) {
+        return {
+          topic: 'gatewayLimit',
+          nodeId: cause.nodeId,
+          firstAtSec: cause.firstAtSec,
+          limits: Object.entries(gateway.rateLimits ?? {}).map(([classId, rps]) => ({ classId, rps })),
+          lostShare: lostShare(simulation, 'rate_limited'),
+        };
+      }
       let peakCallsRps = 0;
       for (const frame of simulation.timeline) peakCallsRps = Math.max(peakCallsRps, frame.nodes[cause.nodeId]?.arrivalRps ?? 0);
       return {
@@ -615,6 +752,19 @@ export function failureStory(level: Level, design: Design, evaluation: GradedEva
       };
     }
   }
+}
+
+/** The app servers that call `nodeId`'s services: connected to it, or to a load balancer in front of it. */
+function callersOf(design: Design, nodeId: string): AppServerSpec[] {
+  const fronts = new Set([nodeId, ...design.edges.filter((edge) => edge.to === nodeId).map((edge) => edge.from)]);
+  const callerIds = new Set(design.edges.filter((edge) => fronts.has(edge.to)).map((edge) => edge.from));
+  return design.nodes.filter((node): node is AppServerSpec => node.kind === 'appServer' && node.id !== nodeId && callerIds.has(node.id));
+}
+
+/** Requests that failed for one reason, over all requests. */
+function lostShare(simulation: SimulationResult, reason: FailureReason): number {
+  const lost = simulation.causes.filter((c) => c.reason === reason).reduce((sum, c) => sum + c.requests, 0);
+  return simulation.totalRequests > 0 ? lost / simulation.totalRequests : 0;
 }
 
 /** The area whose users had the worst p99, in a level with regions. */
@@ -710,6 +860,13 @@ function storyGuideEntry(story: FailureStory): GuideEntryId | null {
       return 'dns';
     case 'throttled':
       return 'cdn';
+    case 'saturated':
+    case 'callTimeout':
+      return 'callTimeouts';
+    case 'serviceError':
+      return 'retries';
+    case 'gatewayLimit':
+      return 'apiGateway';
     case 'latency':
       return story.slowestArea ? 'distance' : 'p99';
     case 'budget':
@@ -737,6 +894,19 @@ export const LEVEL_TRAPS: Readonly<Record<string, { topic: HintTopic; guide: Gui
   '13-closer-to-home': { topic: 'latency', guide: 'dns' },
   '14-lights-out': { topic: 'regionDown', guide: 'dns' },
   '15-everything-tube': { topic: 'throttled', guide: 'cdn' },
+  '16-the-monolith': { topic: 'crash', guide: 'services' },
+  '17-many-doors': { topic: 'overload', guide: 'services' },
+  '18-chatty-services': { topic: 'latency', guide: 'services' },
+  '19-everything-app': { topic: 'crash', guide: 'services' },
+  '20-slow-lane': { topic: 'saturated', guide: 'callTimeouts' },
+  '21-single-sign-on': { topic: 'crash', guide: 'apiGateway' },
+  '22-fan-out': { topic: 'latency', guide: 'fanOut' },
+  '23-retry-storm': { topic: 'serviceError', guide: 'retries' },
+  '24-everything-feed': { topic: 'saturated', guide: 'callTimeouts' },
+  '25-rate-limited': { topic: 'overload', guide: 'apiGateway' },
+  '26-hot-profiles': { topic: 'saturated', guide: 'cache' },
+  '27-background-jobs': { topic: 'deadline', guide: 'queue' },
+  '28-everything-api': { topic: 'overload', guide: 'apiGateway' },
 };
 
 /** A level's main trap, with the numbers the mentor's hints quote. */
@@ -805,10 +975,34 @@ export interface DesignPart {
   region: RegionId | null;
   /** A CDN's edge expiry. Null for every other kind. */
   ttlSec: number | null;
+  /** In a level with services: the services an app server group runs, by label. Empty elsewhere. */
+  services: readonly string[];
+  /** An app server's call settings, when it sets any: how it calls other services. Null otherwise. */
+  calls: DesignCalls | null;
+  /** A queue's workers. Null for every other kind. */
+  workers: number | null;
+  /** An API gateway's rate limits, by request class label. Empty for every other kind. */
+  rateLimits: readonly { label: string; rps: number }[];
+}
+
+/** How an app server group calls other services. */
+export interface DesignCalls {
+  timeoutMs: number | null;
+  retries: number;
+  retryBudget: boolean;
+  fallback: boolean;
 }
 
 /** A design choice beyond size and count. */
-export type DesignOption = 'replicated' | 'coalescing' | 'invalidates' | 'readYourWrites' | 'regionRetries' | 'fastChecks';
+export type DesignOption =
+  | 'replicated'
+  | 'coalescing'
+  | 'invalidates'
+  | 'readYourWrites'
+  | 'regionRetries'
+  | 'fastChecks'
+  /** An API gateway checks tokens itself. */
+  | 'tokenChecks';
 
 function designOptions(node: Design['nodes'][number]): DesignOption[] {
   if (node.kind === 'dns') {
@@ -825,7 +1019,19 @@ function designOptions(node: Design['nodes'][number]): DesignOption[] {
     ];
   }
   if (node.kind === 'readReplicas' && (node.readYourWritesSec ?? 0) > 0) return ['readYourWrites'];
+  if (node.kind === 'apiGateway' && node.tokenChecks) return ['tokenChecks'];
   return [];
+}
+
+function designCalls(node: Design['nodes'][number]): DesignCalls | null {
+  if (node.kind !== 'appServer') return null;
+  const calls = {
+    timeoutMs: node.callTimeoutMs ?? null,
+    retries: node.retries ?? 0,
+    retryBudget: (node.retries ?? 0) > 0 && node.retryBudget === true,
+    fallback: node.fallback === true,
+  };
+  return calls.timeoutMs === null && calls.retries === 0 && !calls.fallback ? null : calls;
 }
 
 /** A design boiled down to the choices it made, for comparing it with others. */
@@ -858,6 +1064,8 @@ export function designSketch(level: Level, design: Design): DesignSketch {
       return reading === undefined || reading.utilization <= 1;
     });
   const placed = (level.workload.regions?.offered.length ?? 0) > 1;
+  const serviceLabel = (id: string) => level.workload.services?.find((service) => service.id === id)?.label ?? id;
+  const classLabel = (id: string) => level.workload.classes?.find((c) => c.id === id)?.label ?? id;
   return {
     parts: design.nodes
       .filter((node) => node.id !== CLIENTS_ID && node.kind !== 'loadBalancer')
@@ -868,6 +1076,13 @@ export function designSketch(level: Level, design: Design): DesignSketch {
         options: designOptions(node),
         region: placed ? regionOf(node, level) : null,
         ttlSec: node.kind === 'cdn' ? node.ttlSec : null,
+        services: node.kind === 'appServer' ? (node.services ?? []).map(serviceLabel) : [],
+        calls: designCalls(node),
+        workers: node.kind === 'queue' ? node.workers : null,
+        rateLimits:
+          node.kind === 'apiGateway'
+            ? Object.entries(node.rateLimits ?? {}).map(([id, rps]) => ({ label: classLabel(id), rps }))
+            : [],
       })),
     balanced: balancers.length > 0,
     retries: balancers.some((node) => node.retryOnConnectFailure === true),
@@ -879,7 +1094,12 @@ export function designSketch(level: Level, design: Design): DesignSketch {
 /** Two sketches make the same choices: the same parts, sizes and counts, the same flags. Cost follows from those. */
 function sameChoices(a: DesignSketch, b: DesignSketch): boolean {
   const key = (s: DesignSketch) =>
-    JSON.stringify([s.parts.map((p) => [p.kind, p.size, p.count, p.region, p.ttlSec, ...p.options]).sort(), s.balanced, s.retries, s.spare]);
+    JSON.stringify([
+      s.parts.map((p) => JSON.stringify([p.kind, p.size, p.count, p.region, p.ttlSec, p.options, p.services, p.calls, p.workers, p.rateLimits])).sort(),
+      s.balanced,
+      s.retries,
+      s.spare,
+    ]);
   return key(a) === key(b);
 }
 

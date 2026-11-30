@@ -216,6 +216,17 @@ const DOODLES: Record<DoodleKind, ReactNode> = {
       <path d="M17,8.2 L22,8.2 M6,16.6 L11,16.6" style={STROKE_BACK} />
     </>
   ),
+
+  // An archway with a turnstile bar: one front door, three paths fanning out behind it.
+  apiGateway: (
+    <>
+      <path d="M3,26 L3,11 C3,5.6 8,2.6 14,2.6 C20,2.6 25,5.6 25,11 L25,26 Z" style={washed('--wash-blue')} />
+      <path d="M8.4,26 L8.4,12.6 C8.4,9.4 10.8,7.6 14,7.6 C17.2,7.6 19.6,9.4 19.6,12.6 L19.6,26 Z" style={PAPER} />
+      <path d="M9.6,17.4 L18.4,17.4" style={washed('--highlighter', 2.2)} />
+      <path d="M14,26 L14,20.6 M14,20.6 L10.8,23.6 M14,20.6 L17.2,23.6" style={STROKE_BACK} />
+      <path d="M1.6,26.2 C9,25.6 19,25.6 26.4,26.2" style={STROKE} />
+    </>
+  ),
 };
 
 export function ComponentDoodle({ kind, size = 24 }: { kind: DoodleKind; size?: number }) {

@@ -1,0 +1,382 @@
+{
+  "id": "19-everything-app",
+  "title": "Everything App",
+  "concept": "Launch day: drawing service lines",
+  "briefing": [
+    "Launch day for the Everything App. 2,000 requests a second at the peak: 75% pages, 20% searches, 5% CSV exports.",
+    "A page takes 5 ms and asks prices about 10 items (1 ms each). A search takes 30 ms and must answer within 250 ms; pages within 60 ms (p99). Exports take 50 ms, are best effort, and at some point their code crashes.",
+    "Draw the lines: what crashes alone, what talks constantly, what needs its own size. $1,800 a month."
+  ],
+  "debrief": [
+    "The export bug only hurts what runs its code, so exports go apart. Pages call prices ten times a request, so they stay together. Search is sized alone.",
+    "One program crashes with the export; every service apart pays ten round trips a page.",
+    "In an interview: split along failure boundaries and team lines, not through every function call. Each line you draw should buy isolation or independent scaling."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer",
+    "apiGateway"
+  ],
+  "durationSec": 180,
+  "seed": 1919,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 800
+      },
+      {
+        "atSec": 20,
+        "rps": 2000
+      },
+      {
+        "atSec": 180,
+        "rps": 2000
+      }
+    ],
+    "services": [
+      {
+        "id": "pages",
+        "label": "pages",
+        "cpuMs": 5,
+        "calls": [
+          {
+            "service": "prices",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "prices",
+        "label": "prices",
+        "cpuMs": 1
+      },
+      {
+        "id": "search",
+        "label": "search",
+        "cpuMs": 30
+      },
+      {
+        "id": "export",
+        "label": "CSV export",
+        "cpuMs": 50
+      }
+    ],
+    "classes": [
+      {
+        "id": "pages",
+        "label": "pages",
+        "path": "/",
+        "share": 0.75,
+        "entry": "pages"
+      },
+      {
+        "id": "searches",
+        "label": "searches",
+        "path": "/search",
+        "share": 0.2,
+        "entry": "search",
+        "p99Ms": 250
+      },
+      {
+        "id": "exports",
+        "label": "exports",
+        "path": "/export",
+        "share": 0.05,
+        "entry": "export",
+        "bestEffort": true
+      }
+    ],
+    "monolith": true
+  },
+  "events": [
+    {
+      "atSec": 90,
+      "kind": "serviceCrash",
+      "service": "export",
+      "label": "a cursed spreadsheet"
+    }
+  ],
+  "requirements": {
+    "p99Ms": 60,
+    "budgetUsdPerMonth": 1800
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "search",
+    "answer": 12
+  },
+  "solutions": [
+    {
+      "name": "Three groups behind a gateway",
+      "explanation": "Pages and prices together on two extra-large servers, search on two large, exports alone on one medium.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway"
+          },
+          {
+            "id": "lb-pages",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "pages",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "pages",
+              "prices"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "search"
+            ]
+          },
+          {
+            "id": "export",
+            "kind": "appServer",
+            "size": "medium",
+            "instances": 1,
+            "services": [
+              "export"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-pages"
+          },
+          {
+            "from": "lb-pages",
+            "to": "pages"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          },
+          {
+            "from": "gateway",
+            "to": "export"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "Search shares with pages",
+      "explanation": "Only the export goes apart; pages, prices and search share three extra-large servers. Fewer lines, the same isolation where it counts.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway"
+          },
+          {
+            "id": "lb-app",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "app",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 3,
+            "services": [
+              "pages",
+              "prices",
+              "search"
+            ]
+          },
+          {
+            "id": "export",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "export"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-app"
+          },
+          {
+            "from": "lb-app",
+            "to": "app"
+          },
+          {
+            "from": "gateway",
+            "to": "export"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "One program",
+      "explanation": "Every server runs the export code, so the crash takes them all.",
+      "design": {
+        "nodes": [
+          {
+            "id": "lb",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "app",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 3,
+            "services": [
+              "pages",
+              "prices",
+              "search",
+              "export"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    },
+    {
+      "name": "Every service apart",
+      "explanation": "Prices on its own: ten round trips per page, one after another, and the pages miss 60 ms.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway"
+          },
+          {
+            "id": "pages",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 1,
+            "services": [
+              "pages"
+            ]
+          },
+          {
+            "id": "lb-prices",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "prices",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "prices"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "search"
+            ]
+          },
+          {
+            "id": "export",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "export"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "pages"
+          },
+          {
+            "from": "pages",
+            "to": "lb-prices"
+          },
+          {
+            "from": "lb-prices",
+            "to": "prices"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          },
+          {
+            "from": "gateway",
+            "to": "export"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "latency"
+      ]
+    }
+  ]
+}

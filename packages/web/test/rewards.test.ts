@@ -3,6 +3,7 @@ import { CHAPTERS, LEVELS, type SimEvent } from '@five-nines/sim';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { SAGA_1_VIEW } from './map-fixtures.ts';
 import { strikesPlayed } from '../src/playback/juice.ts';
 import { BADGE_IDS, type RunReward } from '../src/progression/index.ts';
 import { REVEAL_TIMING, revealAt, revealBeats } from '../src/results/reveal.ts';
@@ -162,6 +163,8 @@ describe('locks and badges in the notebook', () => {
         selected: 0,
         onSelect() {},
         onOpen() {},
+        saga: SAGA_1_VIEW,
+        onTurn() {},
       }),
     );
     expect(html).toContain('Locked: pass page 1 first.');

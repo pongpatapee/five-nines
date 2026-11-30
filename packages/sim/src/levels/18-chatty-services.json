@@ -1,0 +1,117 @@
+{
+  "id": "18-chatty-services",
+  "title": "Chatty Services",
+  "concept": "The cost of a network call",
+  "briefing": [
+    "Every feed page shows 20 items, and the feed asks the prices service for each one in turn: 20 calls a page, 1 ms of CPU each. 1,000 requests a second at the peak; 80% are feeds, 20% account pages.",
+    "A call to another server costs a few milliseconds of network and load balancer before any work starts. In the same program, it costs nothing.",
+    "Feeds must answer within 70 ms (p99). You may run several services in one program here."
+  ],
+  "debrief": [
+    "Split apart, each feed waits for 20 round trips one after another: about 50 ms of network on top of the work. Faster machines don't shorten a wire.",
+    "Run together, feed and prices talk in-process. The account pages, which never call prices, can live on their own.",
+    "In an interview: draw service lines where calls are rare, not through a conversation. When two services talk on every request, merge them or batch the calls."
+  ],
+  "components": ["appServer", "loadBalancer", "apiGateway"],
+  "durationSec": 180,
+  "seed": 1818,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      { "atSec": 0, "rps": 400 },
+      { "atSec": 20, "rps": 1000 },
+      { "atSec": 180, "rps": 1000 }
+    ],
+    "services": [
+      { "id": "feed", "label": "feed", "cpuMs": 4, "calls": [{ "service": "prices", "count": 20 }] },
+      { "id": "prices", "label": "prices", "cpuMs": 1 },
+      { "id": "account", "label": "account", "cpuMs": 10 }
+    ],
+    "classes": [
+      { "id": "feeds", "label": "feeds", "path": "/", "share": 0.8, "entry": "feed" },
+      { "id": "account", "label": "account pages", "path": "/account", "share": 0.2, "entry": "account" }
+    ],
+    "monolith": true
+  },
+  "events": [],
+  "requirements": { "p99Ms": 70, "budgetUsdPerMonth": 1500 },
+  "estimate": { "quantity": "serviceVcpusAtPeak", "service": "prices", "answer": 16 },
+  "solutions": [
+    {
+      "name": "Feed and prices together",
+      "explanation": "One group runs feed and prices, so the 20 calls stay in-process. Account pages get their own server behind the gateway.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "lb-feed", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "feed", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["feed", "prices"] },
+          { "id": "account", "kind": "appServer", "size": "medium", "instances": 1, "services": ["account"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "lb-feed" },
+          { "from": "lb-feed", "to": "feed" },
+          { "from": "gateway", "to": "account" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "One program",
+      "explanation": "Everything in one group behind a load balancer. Nothing here crashes on its own, so one program is fine.",
+      "design": {
+        "nodes": [
+          { "id": "lb", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "app", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["feed", "prices", "account"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "lb" },
+          { "from": "lb", "to": "app" }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "Every service apart",
+      "explanation": "Prices on its own servers: the same CPU, but 20 network round trips per feed, one after another. The feed's p99 blows past 70 ms.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "feed", "kind": "appServer", "size": "large", "instances": 1, "services": ["feed"] },
+          { "id": "lb-prices", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "prices", "kind": "appServer", "size": "xlarge", "instances": 2, "services": ["prices"] },
+          { "id": "account", "kind": "appServer", "size": "medium", "instances": 1, "services": ["account"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "feed" },
+          { "from": "feed", "to": "lb-prices" },
+          { "from": "lb-prices", "to": "prices" },
+          { "from": "gateway", "to": "account" }
+        ]
+      },
+      "expectedFailure": ["latency"]
+    },
+    {
+      "name": "Together, but too small",
+      "explanation": "Feed and prices together on two large servers: 19 vCPUs of work on 16.",
+      "design": {
+        "nodes": [
+          { "id": "gateway", "kind": "apiGateway" },
+          { "id": "lb-feed", "kind": "loadBalancer", "healthCheckIntervalSec": 5, "retryOnConnectFailure": true },
+          { "id": "feed", "kind": "appServer", "size": "large", "instances": 2, "services": ["feed", "prices"] },
+          { "id": "account", "kind": "appServer", "size": "medium", "instances": 1, "services": ["account"] }
+        ],
+        "edges": [
+          { "from": "clients", "to": "gateway" },
+          { "from": "gateway", "to": "lb-feed" },
+          { "from": "lb-feed", "to": "feed" },
+          { "from": "gateway", "to": "account" }
+        ]
+      },
+      "expectedFailure": ["availability", "latency"]
+    }
+  ]
+}

@@ -4,6 +4,7 @@
  */
 import type { ComponentKind } from '@five-nines/sim';
 import type { NodeTypes } from '@xyflow/react';
+import { ApiGatewayNode } from './ApiGatewayNode.tsx';
 import { AppServerNode } from './AppServerNode.tsx';
 import { BlobStorageNode } from './BlobStorageNode.tsx';
 import { CdnNode } from './CdnNode.tsx';
@@ -31,6 +32,7 @@ const COMPONENT_NODES = {
   blobStorage: BlobStorageNode,
   cdn: CdnNode,
   dns: DnsNode,
+  apiGateway: ApiGatewayNode,
 } satisfies Record<ComponentKind, unknown>;
 
 export const NODE_TYPES: NodeTypes = { clients: ClientsNode, ...COMPONENT_NODES };

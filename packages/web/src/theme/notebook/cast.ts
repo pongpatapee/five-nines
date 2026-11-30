@@ -18,7 +18,7 @@ import {
 } from '../../progression/index.ts';
 import { tierPercent } from '../../results/grading.ts';
 import type { BadgeCopy, CastRole, CastScript } from '../contract.ts';
-import type { DesignOption, DesignPart, DesignSketch, LevelStress, LockSituation, SavingsSituation, Strike, Verdict } from '../situations.ts';
+import type { DesignCalls, DesignOption, DesignPart, DesignSketch, LevelStress, LockSituation, SavingsSituation, Strike, Verdict } from '../situations.ts';
 import { failoverLines, MENTOR_ESTIMATE, MENTOR_LADDER, mentorCallout, mentorLatency } from './hints.ts';
 import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 
@@ -46,6 +46,10 @@ function troublemakerTease(stress: LevelStress): string {
       return `heh. at some point, I send ${formatCount(stress.peakRps)} req/s your way. all at once.`;
     case 'regionOutage':
       return `heh. at some point, I switch off your busiest region. the whole thing. lights out.`;
+    case 'serviceCrash':
+      return `heh. at some point, I feed ${stress.service} something cursed. whatever runs its code goes down with it.`;
+    case 'classSurge':
+      return `heh. at some point, I send ${formatCount(stress.factor)} times the ${stress.classLabel}. they're not even mine. probably.`;
     case 'surge':
       return `heh. traffic climbs from ${formatCount(stress.fromRps)} to ${formatCount(stress.toRps)} req/s. hope you sized up.`;
   }
@@ -55,7 +59,9 @@ function troublemakerTease(stress: LevelStress): string {
 function troublemakerNote(strike: Strike): string {
   switch (strike.kind) {
     case 'crash':
-      return `${MEMBERS.troublemaker.name} unplugged instance ${strike.instance + 1}`;
+      return strike.bug
+        ? `${MEMBERS.troublemaker.name}: the bug took instance ${strike.instance + 1}`
+        : `${MEMBERS.troublemaker.name} unplugged instance ${strike.instance + 1}`;
     case 'cacheRestart':
       return `${MEMBERS.troublemaker.name} rebooted it: empty`;
     case 'hotKey':
@@ -76,6 +82,7 @@ const SKETCH_NOUNS: Partial<Record<DesignPart['kind'], [string, string]>> = {
   blobStorage: ['bucket', 'buckets'],
   cdn: ['CDN', 'CDNs'],
   dns: ['DNS routing', 'DNS routing'],
+  apiGateway: ['API gateway', 'API gateways'],
 };
 
 const OPTION_WORDS: Record<DesignOption, string> = {
@@ -85,7 +92,17 @@ const OPTION_WORDS: Record<DesignOption, string> = {
   readYourWrites: 'read-your-writes',
   regionRetries: 'retries in another region',
   fastChecks: '10 s checks',
+  tokenChecks: 'checks tokens',
 };
+
+/** "100 ms timeout, 2 retries within a budget, fallback". */
+function callWords(calls: DesignCalls): string[] {
+  const words: string[] = [];
+  if (calls.timeoutMs !== null) words.push(`${formatMs(calls.timeoutMs)} timeout`);
+  if (calls.retries > 0) words.push(`${calls.retries} ${calls.retries === 1 ? 'retry' : 'retries'}${calls.retryBudget ? ' within a budget' : ''}`);
+  if (calls.fallback) words.push('fallback');
+  return words;
+}
 
 /** "6 medium servers (1 spare), load balancer + retries, medium database". */
 function designSketch(sketch: DesignSketch): string {
@@ -99,11 +116,19 @@ function designSketch(sketch: DesignSketch): string {
     const noun = nouns[part.count === 1 ? 0 : 1];
     const size = part.size ? `${part.size} ` : '';
     const many = part.kind === 'appServer' || part.count > 1;
-    let text = many ? `${part.count} ${size}${noun}` : `${size}${noun}`;
+    // In a level with services, say what a server group runs: "2 large pages servers", "1 medium feed + prices server".
+    const runs = part.services.length > 0 ? `${part.services.join(' + ')} ` : '';
+    let text = many ? `${part.count} ${size}${runs}${noun}` : `${size}${runs}${noun}`;
     if (part.region) text += ` in ${REGION_NAMES[part.region].place}`;
     if (part.ttlSec !== null) text += ` (TTL ${formatDurationShort(part.ttlSec)})`;
     if (part.kind === 'appServer' && sketch.spare && !part.region) text += ' (1 spare)';
-    if (part.options.length > 0) text += ` (${part.options.map((option) => OPTION_WORDS[option]).join(', ')})`;
+    const extras = [
+      ...part.options.map((option) => OPTION_WORDS[option]),
+      ...part.rateLimits.map((limit) => `${limit.label} ≤ ${formatCount(limit.rps)}/s`),
+      ...(part.calls ? callWords(part.calls) : []),
+      ...(part.workers !== null ? [`${part.workers} ${part.workers === 1 ? 'worker' : 'workers'}`] : []),
+    ];
+    if (extras.length > 0) text += ` (${extras.join(', ')})`;
     words.push(text);
     if (part.kind === 'appServer' && sketch.balanced && !balancerSaid) {
       words.push(sketch.retries ? 'load balancer + retries' : 'load balancer');
@@ -167,6 +192,12 @@ const MENTOR_HINTS: Record<FailureReason, string> = {
     'A whole region went dark, and its users kept knocking on the door. What tells them to go somewhere else, and how soon?',
   throttled:
     'The bucket said "slow down": it serves only so many GETs a second. What could answer the popular files before they reach it?',
+  saturated:
+    "Its CPUs weren't busy: every open slot was held by a request waiting on another service. How long should it wait before giving up on a call?",
+  service_error:
+    'A service call failed, and the whole request failed with it. Was that call worth a second try, or could the page do without it?',
+  call_timeout:
+    'It gave up on calls that would have answered a moment later. Was the timeout shorter than the callee normally takes?',
 };
 
 /** Ms. Tally on the money left over. Fails get a grudging "at least". */
@@ -235,10 +266,13 @@ export const NOTEBOOK_SCRIPT: CastScript = {
   troublemakerTease,
   troublemakerNote,
   troublemakerCrash: (nodeId, instance) => `${MEMBERS.troublemaker.name} pulls the plug on ${nodeId} instance ${instance + 1}`,
+  troublemakerServiceCrash: (nodeId, label) => `${MEMBERS.troublemaker.name} sends ${label}: every ${nodeId} instance crashes`,
   troublemakerCacheRestart: (nodeId) => `${MEMBERS.troublemaker.name} reboots ${nodeId}`,
   troublemakerHotKey: (label) => `${MEMBERS.troublemaker.name} makes ${label} go viral`,
   troublemakerRegionOutage: (region) => `${MEMBERS.troublemaker.name} switches off ${region} (${REGION_NAMES[region].place})`,
   mentorHints: MENTOR_HINTS,
+  mentorServiceCrash:
+    'Ahem. A bug, not a dead machine: every copy running that code crashed. What else was running it?',
   mentorSignOff: "Mistakes rub out. That's what I'm for.",
   mentorWelcome: 'Rule one, kid: every box you draw can break. Plan for it.',
   mentorPostmortemLead: `${MEMBERS.mentor.name} leans in:`,

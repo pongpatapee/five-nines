@@ -328,6 +328,13 @@
   gap: var(--space-3);
 }
 
+/* A list of on/off choices, one per line: the services an app server runs. */
+.field__toggles {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
 .field__aside {
   font-size: var(--text-sm);
   color: var(--text-muted);

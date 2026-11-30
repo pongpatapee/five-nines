@@ -4,6 +4,7 @@
  */
 import {
   CLIENTS_ID,
+  type ApiGatewaySpec,
   type AppServerSpec,
   type BlobStorageSpec,
   type CacheSpec,
@@ -40,6 +41,7 @@ export type PaymentProviderNodeData = { kind: 'paymentProvider'; spec: PaymentPr
 export type BlobStorageNodeData = { kind: 'blobStorage'; spec: BlobStorageSpec };
 export type CdnNodeData = { kind: 'cdn'; spec: CdnSpec };
 export type DnsNodeData = { kind: 'dns'; spec: DnsSpec; /** Regions it routes to: the "M" in "N/M in rotation". */ targetCount: number };
+export type ApiGatewayNodeData = { kind: 'apiGateway'; spec: ApiGatewaySpec };
 
 export type ClientsFlowNode = RFNode<ClientsNodeData, 'clients'>;
 export type AppServerFlowNode = RFNode<AppServerNodeData, 'appServer'>;
@@ -53,6 +55,7 @@ export type PaymentProviderFlowNode = RFNode<PaymentProviderNodeData, 'paymentPr
 export type BlobStorageFlowNode = RFNode<BlobStorageNodeData, 'blobStorage'>;
 export type CdnFlowNode = RFNode<CdnNodeData, 'cdn'>;
 export type DnsFlowNode = RFNode<DnsNodeData, 'dns'>;
+export type ApiGatewayFlowNode = RFNode<ApiGatewayNodeData, 'apiGateway'>;
 export type DesignFlowNode =
   | ClientsFlowNode
   | AppServerFlowNode
@@ -65,7 +68,8 @@ export type DesignFlowNode =
   | PaymentProviderFlowNode
   | BlobStorageFlowNode
   | CdnFlowNode
-  | DnsFlowNode;
+  | DnsFlowNode
+  | ApiGatewayFlowNode;
 
 export type FlowEdgeData = {
   from: string;
@@ -143,6 +147,8 @@ function componentNode(
         type: 'dns',
         data: { kind: 'dns', spec, targetCount: draft.design.edges.filter((edge) => edge.from === spec.id).length },
       };
+    case 'apiGateway':
+      return { ...base, type: 'apiGateway', data: { kind: 'apiGateway', spec } };
   }
 }
 

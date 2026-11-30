@@ -6,7 +6,7 @@ import type { Level } from '../src/schema.ts';
 const level = (id: string): Level => getLevel(id)!;
 
 describe('the worked napkin solution', () => {
-  it.each(LEVELS.map((lvl) => [lvl.id, lvl] as const))('%s works step by step to its recorded answer', (_, lvl) => {
+  it.each(LEVELS.filter((lvl) => lvl.estimate).map((lvl) => [lvl.id, lvl] as const))('%s works step by step to its recorded answer', (_, lvl) => {
     const solution = napkinSolution(lvl)!;
     expect(solution.steps.length).toBeGreaterThanOrEqual(2);
     expect(solution.steps.at(-1)!.result).toBeCloseTo(lvl.estimate!.answer, 1);
@@ -119,7 +119,7 @@ describe('the numbers the napkin working uses', () => {
       known.some((b) => close(a + b, value) || close(a - b, value) || close(a * b, value) || (b !== 0 && close(a / b, value))),
     );
 
-  it.each(LEVELS.map((lvl) => [lvl.id, lvl] as const))('%s starts only from its givens', (_, lvl) => {
+  it.each(LEVELS.filter((lvl) => lvl.estimate).map((lvl) => [lvl.id, lvl] as const))('%s starts only from its givens', (_, lvl) => {
     const solution = napkinSolution(lvl)!;
     const known = [...CONSTANTS, ...solution.givens.map((given) => given.value)];
     for (const step of solution.steps) {

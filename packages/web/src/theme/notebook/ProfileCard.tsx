@@ -17,6 +17,7 @@ export function ProfileCard({
   next,
   onSelectNext,
   nines,
+  sagaNines = null,
   nextChapter,
   badges,
   levelLabel,
@@ -92,6 +93,12 @@ export function ProfileCard({
               {nines.earned} / {nines.total}
             </b>{' '}
             {PROFILE_CARD.nines}
+            {sagaNines && (
+              <span className="id-card__opens">
+                {' '}
+                · {sagaNines.title}: <span className="num">{sagaNines.earned} / {sagaNines.total}</span>
+              </span>
+            )}
             {nextChapter && (
               <span className="id-card__opens"> · {PROFILE_CARD.opens(nextChapter.number, nextChapter.needed, nextChapter.written)}</span>
             )}

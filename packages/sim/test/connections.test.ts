@@ -18,6 +18,7 @@ const SPECS: { [K in ComponentKind]: Extract<NodeSpec, { kind: K }> } = {
   blobStorage: { id: 'a', kind: 'blobStorage' },
   cdn: { id: 'a', kind: 'cdn', ttlSec: 60 },
   dns: { id: 'a', kind: 'dns', healthCheckIntervalSec: 30, retryOtherRegion: false },
+  apiGateway: { id: 'a', kind: 'apiGateway' },
 };
 const spec = (kind: ComponentKind, id: string): NodeSpec => ({ ...SPECS[kind], id });
 const KIND_CODES = new Set(['entry_not_allowed', 'invalid_target', 'unexpected_outgoing', 'edge_into_clients']);

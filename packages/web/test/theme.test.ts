@@ -2,12 +2,14 @@
  * The theme contract, checked against whichever theme `theme/index.ts` selects: every role, situation and component
  * kind the game can ask for has an answer, and the game reaches the theme only through `theme/index.ts`.
  */
-import { CHAPTERS, ComponentKindSchema, evaluateDesign, getLevel, LEVELS, type SimEvent } from '@five-nines/sim';
+import { CHAPTERS, ComponentKindSchema, evaluateDesign, getLevel, LEVELS, sagaChapters, type SimEvent } from '@five-nines/sim';
+import type { SagaView } from '../src/theme/index.ts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { SAGA_1_VIEW, SAGA_2_VIEW } from './map-fixtures.ts';
 import { FAILURE_REASON_TEXT } from '../src/describe.ts';
 import { incidentAtFreeze } from '../src/playback/incident.ts';
 import {
@@ -101,6 +103,20 @@ describe('situations', () => {
       'surge',
       'regionOutage',
       'regionOutage',
+      // Saga 2
+      'serviceCrash',
+      'surge',
+      'surge',
+      'serviceCrash',
+      'spike',
+      'crash',
+      'surge',
+      'surge',
+      'crash',
+      'classSurge',
+      'surge',
+      'spike',
+      'classSurge',
     ]);
   });
 
@@ -184,22 +200,33 @@ describe('theme slots', () => {
     expect(gauge(Infinity, 'full')).toMatch(/no capacity left/);
   });
 
-  it('draws the campaign map for every chapter and level', () => {
-    const html = renderToStaticMarkup(
-      createElement(theme.CampaignMap, {
-        chapters: CHAPTERS,
-        levels: LEVELS,
-        best: {},
-        nextUp: 0,
-        access: {},
-        chapterAccess: {},
-        selected: 0,
-        onSelect() {},
-        onOpen() {},
-      }),
-    );
-    for (const chapter of CHAPTERS) expect(html).toContain(chapter.title);
-    for (const level of LEVELS) expect(html).toContain(level.title);
+  it("draws every chapter and level on its saga's page, and a corner to turn to the other saga", () => {
+    const page = (saga: SagaView) =>
+      renderToStaticMarkup(
+        createElement(theme.CampaignMap, {
+          chapters: CHAPTERS,
+          levels: LEVELS,
+          best: {},
+          nextUp: 0,
+          access: {},
+          chapterAccess: {},
+          selected: 0,
+          onSelect() {},
+          onOpen() {},
+          saga,
+          onTurn() {},
+        }),
+      );
+    const one = page({ ...SAGA_1_VIEW, next: { id: 2, title: 'Saga 2', lockedUntil: 'Everything Tube' } });
+    const two = page(SAGA_2_VIEW);
+    for (const saga of [1, 2] as const) {
+      const html = saga === 1 ? one : two;
+      for (const chapter of sagaChapters(CHAPTERS, saga)) expect(html).toContain(chapter.title);
+      for (const id of sagaChapters(CHAPTERS, saga).flatMap((c) => c.levelIds)) expect(html).toContain(LEVELS.find((l) => l.id === id)!.title);
+    }
+    expect(one).toContain('pass Everything Tube to turn the page');
+    expect(one).toContain('aria-disabled="true"');
+    expect(two).toContain('Turn the page to Saga 1');
   });
 });
 

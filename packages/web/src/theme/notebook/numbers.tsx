@@ -44,7 +44,57 @@ function surprise(s: RunSurprise): string {
       return `the ${COMPONENT_NAMES.paymentProvider.phrase} refuses calls over its rate limit`;
     case 'regionOutage':
       return 'the busiest region will go dark';
+    case 'serviceCrash':
+      return `a bug (${s.label}) will crash whatever runs ${s.label}`;
+    case 'surge':
+      return `${s.classLabel} will surge: ${s.label}`;
   }
+}
+
+/** "1 in 200": a small failure rate the way people say it. */
+function oneIn(rate: number): string {
+  return `1 in ${formatCount(Math.round(1 / rate))}`;
+}
+
+/** Each kind of request: its share, where it enters, and its own promise. */
+function classRows(services: NonNullable<LevelNumbers['services']>): { label: string; value: string }[] {
+  return services.classes.map((c) => ({
+    label: `${capitalize(c.label)} (${c.path})`,
+    value: [
+      `${share(c.share)} of requests, handled by ${c.entryLabel}`,
+      c.p99Ms !== null && `p99 ≤ ${formatMs(c.p99Ms)}`,
+      c.bestEffort && 'best effort: failures don\'t count',
+    ]
+      .filter(Boolean)
+      .join('; '),
+  }));
+}
+
+/** Each service: its CPU per call, what it calls, and how it misbehaves. */
+function serviceRows(services: NonNullable<LevelNumbers['services']>): { label: string; value: string }[] {
+  return services.services.map((s) => {
+    const calls = s.calls.map((call) =>
+      [
+        call.count > 1 ? `${call.label} ×${call.count}` : call.label,
+        call.optional && '(optional)',
+        call.async && '(a background job)',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+    return {
+      label: capitalize(s.label),
+      value: [
+        `${formatMs(s.cpuMs)} CPU a call`,
+        calls.length > 0 && `calls ${calls.join(s.parallel ? ' and ' : ', then ')}${s.parallel && calls.length > 1 ? ', all at once' : ''}`,
+        s.errorRate > 0 && `fails ${oneIn(s.errorRate)} calls`,
+        s.authorizer && 'checks who the user is',
+        s.cacheable && `answers cacheable: ${bigCount(s.cacheable.count)} ${s.cacheable.label}, ${POPULARITY[s.cacheable.popularity]}`,
+      ]
+        .filter(Boolean)
+        .join('; '),
+    };
+  });
 }
 
 /** Where the users are: each area's share, and its round trip to the home region. */
@@ -71,7 +121,9 @@ export function numbersText(n: LevelNumbers): NumbersText {
       value: startRps === sustainedRps ? `${formatCount(sustainedRps)} ${per}` : `${formatCount(startRps)} → ${formatCount(sustainedRps)} ${per}`,
     },
     ...spikes.map((spike) => ({ label: 'Spike', value: `${formatCount(spike.rps)} for ${spike.durationSec} s` })),
-    ...(n.media?.share === 1 ? [] : [{ label: n.media ? 'CPU per page request' : 'CPU per request', value: formatMs(n.cpuMsPerRequest) }]),
+    ...(n.services || n.media?.share === 1 || n.cpuMsPerRequest === null
+      ? []
+      : [{ label: n.media ? 'CPU per page request' : 'CPU per request', value: formatMs(n.cpuMsPerRequest) }]),
     { label: 'Request timeout', value: formatMs(n.timeoutMs) },
   ];
 
@@ -119,7 +171,13 @@ export function numbersText(n: LevelNumbers): NumbersText {
     { label: 'p99 latency', value: `≤ ${formatMs(r.p99Ms)}` },
     ...(r.maxStalenessSec !== null ? [{ label: 'Staleness', value: `reads ≤ ${r.maxStalenessSec} s out of date` }] : []),
     ...(r.ownWrites ? [{ label: 'Consistency', value: 'users always see their own writes' }] : []),
-    ...(r.processWithinSec !== null ? [{ label: 'Charging', value: `every order within ${formatDuration(r.processWithinSec)}` }] : []),
+    ...(r.processWithinSec !== null
+      ? [
+          n.services
+            ? { label: 'Background jobs', value: `each done within ${formatDuration(r.processWithinSec)} of its request` }
+            : { label: 'Charging', value: `every order within ${formatDuration(r.processWithinSec)}` },
+        ]
+      : []),
     { label: 'Budget', value: `≤ ${formatUsdPerMonth(r.budgetUsdPerMonth)}` },
     { label: 'Run length', value: formatDuration(n.durationSec) },
   ];
@@ -129,6 +187,12 @@ export function numbersText(n: LevelNumbers): NumbersText {
     groups: [
       { heading: 'Traffic', rows: traffic },
       ...(n.regions ? [{ heading: 'Users', rows: usersRows(n.regions) }] : []),
+      ...(n.services
+        ? [
+            { heading: 'Requests', rows: classRows(n.services) },
+            { heading: n.services.monolith ? 'Services (one program may run several)' : 'Services (one per server group)', rows: serviceRows(n.services) },
+          ]
+        : []),
       ...(data.length > 0 ? [{ heading: 'Data', rows: data }] : []),
       { heading: 'To pass', rows: requirements },
     ],

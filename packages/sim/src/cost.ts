@@ -5,6 +5,7 @@
  * billed: every design moves the same bytes to the same users.
  */
 import {
+  API_GATEWAY,
   APP_SERVER_SIZES,
   BLOB_STORAGE,
   CACHE,
@@ -51,6 +52,8 @@ export function nodeCostUsdPerMonth(node: NodeSpec, design?: Design): number {
       return BLOB_STORAGE.usdPerMonth;
     case 'cdn':
       return CDN.usdPerMonth;
+    case 'apiGateway':
+      return API_GATEWAY.usdPerMonth;
     case 'dns': {
       const checked = design ? design.edges.filter((edge) => edge.from === node.id).length : 0;
       const perCheck = DNS.usdPerHealthCheck * (node.healthCheckIntervalSec === 10 ? 2 : 1);

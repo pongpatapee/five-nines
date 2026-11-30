@@ -39,14 +39,49 @@ export type RunSurprise =
   /** The payment provider refuses calls over its limit. */
   | { kind: 'rateLimit' }
   /** A whole region goes dark. */
-  | { kind: 'regionOutage' };
+  | { kind: 'regionOutage' }
+  /** A bug crashes everything running one service (named by its label). */
+  | { kind: 'serviceCrash'; service: string; label: string }
+  /** One kind of request surges (named by its label). */
+  | { kind: 'surge'; classLabel: string; label: string; factor: number };
+
+/** A service, as the numbers box lists it: its CPU per call, what it calls, and how it misbehaves. */
+export interface ServiceNumbers {
+  id: string;
+  label: string;
+  cpuMs: number;
+  /** In order, or all at once when `parallel`. */
+  calls: readonly { service: string; label: string; count: number; optional: boolean; async: boolean }[];
+  parallel: boolean;
+  /** Share of calls that fail on their own. 0 when it never does. */
+  errorRate: number;
+  authorizer: boolean;
+  /** How its answers are keyed, when a cache can hold them. */
+  cacheable: { count: number; label: string; popularity: Popularity; valueKb: number } | null;
+}
+
+/** A kind of request: its share of the traffic, the service it enters at, and its own promise. */
+export interface ClassNumbers {
+  id: string;
+  label: string;
+  path: string;
+  share: number;
+  entry: string;
+  entryLabel: string;
+  /** Its own p99 limit, or null when the level's applies. */
+  p99Ms: number | null;
+  bestEffort: boolean;
+}
 
 export interface LevelNumbers {
   /** What one request is to the player: an order in a level with payments, a request otherwise. */
   unit: 'requests' | 'orders';
   traffic: TrafficShape;
-  cpuMsPerRequest: number;
+  /** Null in a level with services: there each service has its own (`services`). */
+  cpuMsPerRequest: number | null;
   timeoutMs: number;
+  /** In a level with services: the services, the kinds of request, and whether one program may run several. */
+  services: { services: readonly ServiceNumbers[]; classes: readonly ClassNumbers[]; monolith: boolean } | null;
   /** Null in a level without a data tier. */
   data: {
     readShare: number;
@@ -98,8 +133,9 @@ export function levelNumbers(level: Level): LevelNumbers {
   return {
     unit: workload.payments ? 'orders' : 'requests',
     traffic: trafficShape(workload.traffic),
-    cpuMsPerRequest: workload.cpuMsPerRequest,
+    cpuMsPerRequest: workload.cpuMsPerRequest ?? null,
     timeoutMs: workload.timeoutMs,
+    services: serviceNumbers(level),
     data: data
       ? {
           readShare: data.readShare,
@@ -196,8 +232,60 @@ function runSurprises(level: Level): RunSurprise[] {
       case 'regionOutage':
         add({ kind: 'regionOutage' });
         break;
+      case 'serviceCrash': {
+        const service = level.workload.services?.find((s) => s.id === event.service);
+        add({ kind: 'serviceCrash', service: event.service, label: service?.label ?? event.service });
+        break;
+      }
+      case 'surge': {
+        const c = level.workload.classes?.find((k) => k.id === event.classId);
+        add({ kind: 'surge', classLabel: c?.label ?? event.classId, label: event.label, factor: event.factor });
+        break;
+      }
     }
   }
   if (level.workload.payments) add({ kind: 'rateLimit' });
   return surprises;
+}
+
+function serviceNumbers(level: Level): LevelNumbers['services'] {
+  const { services, classes, monolith } = level.workload;
+  if (!services || !classes) return null;
+  const label = (id: string) => services.find((service) => service.id === id)?.label ?? id;
+  return {
+    services: services.map((service) => ({
+      id: service.id,
+      label: service.label,
+      cpuMs: service.cpuMs,
+      calls: service.calls.map((call) => ({
+        service: call.service,
+        label: label(call.service),
+        count: call.count ?? 1,
+        optional: call.optional === true,
+        async: call.async === true,
+      })),
+      parallel: service.parallel === true,
+      errorRate: service.errorRate ?? 0,
+      authorizer: service.authorizer === true,
+      cacheable: service.cacheable
+        ? {
+            count: service.cacheable.count,
+            label: service.cacheable.label ?? 'answers',
+            popularity: popularity(service.cacheable.zipf),
+            valueKb: service.cacheable.valueKb,
+          }
+        : null,
+    })),
+    classes: classes.map((c) => ({
+      id: c.id,
+      label: c.label,
+      path: c.path,
+      share: c.share,
+      entry: c.entry,
+      entryLabel: label(c.entry),
+      p99Ms: c.p99Ms ?? null,
+      bestEffort: c.bestEffort === true,
+    })),
+    monolith: monolith === true,
+  };
 }

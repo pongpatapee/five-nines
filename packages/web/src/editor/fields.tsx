@@ -6,6 +6,7 @@
  * (`ExpectedLoad`), with the arithmetic, never a predicted latency: reading that is the run's job.
  */
 import {
+  API_GATEWAY,
   APP_SERVER_SIZES,
   BLOB_STORAGE,
   CACHE,
@@ -20,9 +21,13 @@ import {
   QUEUE,
   QUEUE_SIZES,
   READ_YOUR_WRITES_WINDOWS,
+  outgoingCalls,
   REPLICATION,
+  SERVICE_CALLS,
+  serviceModel,
   SHARDING,
   USER_RTT_MS,
+  workOf,
   workerThroughput,
   type AppServerSize,
   type AppServerSpec,
@@ -105,6 +110,7 @@ function AppServerFields({ spec, onChange, level }: FieldsProps<'appServer'>) {
   return (
     <>
       <RegionField spec={spec} onChange={onChange} level={level} />
+      <ServicesField spec={spec} onChange={onChange} level={level} />
       <div className="field">
         <div className="field__label">Size</div>
         <SegmentedControl label="Size" options={APP_SIZE_OPTIONS} value={spec.size} onChange={(size) => onChange({ ...spec, size })} />
@@ -126,6 +132,111 @@ function AppServerFields({ spec, onChange, level }: FieldsProps<'appServer'>) {
           {spec.instances} × {formatUsd(usdPerMonth)}. More than one instance needs a load balancer in front.
         </p>
       </div>
+      <CallFields spec={spec} onChange={onChange} level={level} />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Services: what an app server runs, and how it calls the others
+// ---------------------------------------------------------------------------
+
+/** Which services this group runs, in a level with services: one, or several where the level allows a monolith. */
+function ServicesField({ spec, onChange, level }: FieldsProps<'appServer'>) {
+  const services = level.workload.services;
+  if (!services) return null;
+  const monolith = level.workload.monolith === true;
+  const runs = spec.services ?? [];
+  const set = (id: string, on: boolean) => {
+    const next = monolith ? services.map((s) => s.id).filter((s) => (s === id ? on : runs.includes(s))) : on ? [id] : [];
+    onChange(next.length > 0 ? { ...spec, services: next } : withoutServices(spec));
+  };
+  return (
+    <div className="field">
+      <div className="field__label">Runs</div>
+      <div className="field__toggles">
+        {services.map((service) => (
+          <Toggle key={service.id} label={`${service.label} · ${formatCount(service.cpuMs)} ms`} checked={runs.includes(service.id)} onChange={(on) => set(service.id, on)} />
+        ))}
+      </div>
+      <p className="field__help">
+        {monolith
+          ? 'One program can run several services: their calls to each other stay in-process, with no network trip. They also share every crash.'
+          : 'Each group of servers runs one service. CPU is per call to it.'}
+      </p>
+    </div>
+  );
+}
+
+function withoutServices(spec: AppServerSpec): AppServerSpec {
+  const { services: _services, ...rest } = spec;
+  return rest;
+}
+
+const CALL_TIMEOUT_OPTIONS: SegmentedOption<number>[] = [
+  { value: 0, label: 'none' },
+  ...SERVICE_CALLS.timeoutsMs.map((ms) => ({ value: ms, label: `${formatCount(ms)} ms` })),
+];
+const RETRY_OPTIONS: SegmentedOption<number>[] = Array.from({ length: SERVICE_CALLS.maxRetries + 1 }, (_, n) => ({ value: n, label: String(n) }));
+
+/**
+ * How this group calls services on other servers: shown only when it makes such calls. Fallback only when one of
+ * them is optional; the retry budget only once it retries.
+ */
+function CallFields({ spec, onChange, level }: FieldsProps<'appServer'>) {
+  const model = serviceModel(level);
+  if (!model) return null;
+  const runs = new Set((spec.services ?? []).filter((id) => model.services.has(id)));
+  const remote = [...runs]
+    .flatMap((id) => outgoingCalls(workOf(model, runs, id, false)))
+    .filter((call) => !call.async);
+  if (remote.length === 0) return null;
+  const optional = remote.some((call) => call.call.optional);
+  const retries = spec.retries ?? 0;
+  const set = (patch: Partial<AppServerSpec>) => {
+    const next: AppServerSpec = { ...spec, ...patch };
+    for (const key of ['callTimeoutMs', 'retries', 'retryBudget', 'fallback'] as const) {
+      if (next[key] === undefined || next[key] === false || next[key] === 0) delete next[key];
+    }
+    if (!next.retries) delete next.retryBudget;
+    onChange(next);
+  };
+  return (
+    <>
+      <div className="field">
+        <div className="field__label">Call timeout</div>
+        <SegmentedControl
+          label="Call timeout"
+          options={CALL_TIMEOUT_OPTIONS}
+          value={spec.callTimeoutMs ?? 0}
+          onChange={(ms) => set({ callTimeoutMs: ms === 0 ? undefined : (ms as AppServerSpec['callTimeoutMs']) })}
+        />
+        <p className="field__help">
+          How long it waits for another service before giving up on the call. None waits as long as the callee takes,
+          holding one of its {SERVICE_CALLS.inFlightPerVcpu} in-flight slots per vCPU all the while.
+        </p>
+      </div>
+      <div className="field">
+        <div className="field__label">Retries</div>
+        <SegmentedControl label="Retries" options={RETRY_OPTIONS} value={retries} onChange={(n) => set({ retries: n })} />
+        <p className="field__help">Tries a failed or timed-out call again, up to this many times. Each retry is another call for the callee.</p>
+        {retries > 0 && (
+          <Toggle
+            label={`Retry budget: at most ${formatCount(SERVICE_CALLS.retryBudgetShare * 100)}% extra`}
+            checked={spec.retryBudget === true}
+            onChange={(retryBudget) => set({ retryBudget })}
+          />
+        )}
+      </div>
+      {optional && (
+        <div className="field">
+          <Toggle label="Fallback for optional calls" checked={spec.fallback === true} onChange={(fallback) => set({ fallback })} />
+          <p className="field__help">
+            When an optional call fails or times out, answer without it (no recommendations, a default widget) instead of
+            failing the request.
+          </p>
+        </div>
+      )}
     </>
   );
 }
@@ -545,6 +656,68 @@ function DnsFields({ spec, onChange }: FieldsProps<'dns'>) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// The API gateway
+// ---------------------------------------------------------------------------
+
+const RATE_LIMIT_OPTIONS: SegmentedOption<number>[] = [
+  { value: 0, label: 'off' },
+  ...API_GATEWAY.rateLimitsRps.map((rps) => ({ value: rps, label: formatCompact(rps) })),
+];
+
+function ApiGatewayFields({ spec, onChange, level }: FieldsProps<'apiGateway'>) {
+  const classes = level.workload.classes ?? [];
+  const authorizers = (level.workload.services ?? []).filter((service) => service.authorizer);
+  const setLimit = (classId: string, rps: number) => {
+    const rateLimits = { ...spec.rateLimits };
+    if (rps === 0) delete rateLimits[classId];
+    else rateLimits[classId] = rps;
+    const { rateLimits: _old, ...rest } = spec;
+    onChange(Object.keys(rateLimits).length > 0 ? { ...rest, rateLimits } : rest);
+  };
+  return (
+    <>
+      <div className="field">
+        <div className="field__label">Routes</div>
+        <p className="field__help">
+          {classes.map((c) => `${c.path} → ${level.workload.services?.find((s) => s.id === c.entry)?.label ?? c.entry}`).join(' · ')}.
+          Connect it to the servers (or load balancer) running each service. It adds {formatCount(API_GATEWAY.latencyMs)} ms.
+        </p>
+      </div>
+      {classes.map((c) => (
+        <div className="field" key={c.id}>
+          <div className="field__label">Rate limit: {c.label}</div>
+          <SegmentedControl
+            label={`Rate limit for ${c.label}`}
+            options={RATE_LIMIT_OPTIONS}
+            value={spec.rateLimits?.[c.id] ?? 0}
+            onChange={(rps) => setLimit(c.id, rps)}
+          />
+        </div>
+      ))}
+      {classes.length > 0 && (
+        <p className="field__help">Requests a second each kind may send. Over the limit, the gateway answers "slow down" at once: they fail, but cheaply.</p>
+      )}
+      {authorizers.length > 0 && (
+        <div className="field">
+          <Toggle
+            label="Check tokens here"
+            checked={spec.tokenChecks === true}
+            onChange={(tokenChecks) => {
+              const { tokenChecks: _old, ...rest } = spec;
+              onChange(tokenChecks ? { ...rest, tokenChecks } : rest);
+            }}
+          />
+          <p className="field__help">
+            The gateway verifies each request's signed token itself, so no service needs to call{' '}
+            {authorizers.map((service) => service.label).join(' or ')} to ask who the user is.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
 const FIELDS: { [K in ComponentKind]: ComponentType<FieldsProps<K>> } = {
   appServer: AppServerFields,
   loadBalancer: LoadBalancerFields,
@@ -557,4 +730,5 @@ const FIELDS: { [K in ComponentKind]: ComponentType<FieldsProps<K>> } = {
   blobStorage: BlobStorageFields,
   cdn: CdnFields,
   dns: DnsFields,
+  apiGateway: ApiGatewayFields,
 };

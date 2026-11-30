@@ -1,0 +1,553 @@
+{
+  "id": "28-everything-api",
+  "title": "Everything API",
+  "concept": "Putting it all together: a platform",
+  "briefing": [
+    "Everything Labs is a platform now. 2,000 requests a second: 58% feeds (5 ms, and three profile lookups at 10 ms), 25% user searches (20 ms), 2% video uploads (10 ms, then 200 ms of transcoding within a minute) and 15% partner bots on search.",
+    "At some point the bots surge ×5. Profiles are 100,000, a few very popular. Feeds must answer within 100 ms, searches within 300 ms (p99).",
+    "Everything you've built in this saga, at once. $1,900 a month."
+  ],
+  "debrief": [
+    "Each kind of request got its own answer: bots capped at the gateway, profile answers cached beside the feed, transcodes handed to a queue, search sized for its users.",
+    "None of it needed bigger servers. Each fix was about who calls what, and what happens when they do.",
+    "In an interview: start from the requests. Each kind has its own path, cost, deadline and failure; draw the services and the guards around them."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer",
+    "apiGateway",
+    "cache",
+    "queue"
+  ],
+  "durationSec": 180,
+  "seed": 2828,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 300
+      },
+      {
+        "atSec": 30,
+        "rps": 2000
+      },
+      {
+        "atSec": 180,
+        "rps": 2000
+      }
+    ],
+    "services": [
+      {
+        "id": "feed",
+        "label": "feed",
+        "cpuMs": 5,
+        "calls": [
+          {
+            "service": "profile",
+            "count": 3
+          }
+        ]
+      },
+      {
+        "id": "profile",
+        "label": "profiles",
+        "cpuMs": 10,
+        "cacheable": {
+          "count": 100000,
+          "label": "profiles",
+          "zipf": 1.0,
+          "valueKb": 2
+        }
+      },
+      {
+        "id": "search",
+        "label": "search",
+        "cpuMs": 20
+      },
+      {
+        "id": "upload",
+        "label": "uploads",
+        "cpuMs": 10,
+        "calls": [
+          {
+            "service": "transcode",
+            "async": true
+          }
+        ]
+      },
+      {
+        "id": "transcode",
+        "label": "transcoding",
+        "cpuMs": 200
+      }
+    ],
+    "classes": [
+      {
+        "id": "feeds",
+        "label": "feeds",
+        "path": "/",
+        "share": 0.58,
+        "entry": "feed"
+      },
+      {
+        "id": "searches",
+        "label": "user searches",
+        "path": "/search",
+        "share": 0.25,
+        "entry": "search",
+        "p99Ms": 300
+      },
+      {
+        "id": "uploads",
+        "label": "uploads",
+        "path": "/upload",
+        "share": 0.02,
+        "entry": "upload"
+      },
+      {
+        "id": "bots",
+        "label": "bot searches",
+        "path": "/api/search",
+        "share": 0.15,
+        "entry": "search",
+        "bestEffort": true
+      }
+    ]
+  },
+  "events": [
+    {
+      "atSec": 60,
+      "kind": "surge",
+      "untilSec": 120,
+      "classId": "bots",
+      "factor": 5,
+      "label": "a partner's scraper"
+    }
+  ],
+  "requirements": {
+    "p99Ms": 100,
+    "budgetUsdPerMonth": 1900,
+    "processWithinSec": 60
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "profile",
+    "answer": 34.8
+  },
+  "solutions": [
+    {
+      "name": "A guard for each kind of request",
+      "explanation": "Bots capped at 200 a second, a cache in front of profiles, a queue with six workers for the transcodes, three large search servers.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "rateLimits": {
+              "bots": 200
+            }
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "cache",
+            "kind": "cache",
+            "size": "small",
+            "ttlSec": 300
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "profile"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 3,
+            "services": [
+              "search"
+            ]
+          },
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 6
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "cache"
+          },
+          {
+            "from": "feed",
+            "to": "profile"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          },
+          {
+            "from": "gateway",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "No rate limit",
+      "explanation": "The bots' surge buries search, and the users' searches fail with it.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway"
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "cache",
+            "kind": "cache",
+            "size": "small",
+            "ttlSec": 300
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "profile"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 3,
+            "services": [
+              "search"
+            ]
+          },
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 6
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "cache"
+          },
+          {
+            "from": "feed",
+            "to": "profile"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          },
+          {
+            "from": "gateway",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability",
+        "latency"
+      ]
+    },
+    {
+      "name": "No cache",
+      "explanation": "Every profile lookup reaches the profiles service: 35 vCPUs of work on 8.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "rateLimits": {
+              "bots": 200
+            }
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "profile"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 3,
+            "services": [
+              "search"
+            ]
+          },
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 6
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "profile"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          },
+          {
+            "from": "gateway",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability",
+        "latency"
+      ]
+    },
+    {
+      "name": "Too few workers",
+      "explanation": "Two workers transcode 20 a second; 40 arrive. The queue only grows, and transcodes miss their minute.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "rateLimits": {
+              "bots": 200
+            }
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "feed"
+            ]
+          },
+          {
+            "id": "cache",
+            "kind": "cache",
+            "size": "small",
+            "ttlSec": 300
+          },
+          {
+            "id": "profile",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 1,
+            "services": [
+              "profile"
+            ]
+          },
+          {
+            "id": "lb-search",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "search",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 3,
+            "services": [
+              "search"
+            ]
+          },
+          {
+            "id": "upload",
+            "kind": "appServer",
+            "size": "small",
+            "instances": 1,
+            "services": [
+              "upload"
+            ]
+          },
+          {
+            "id": "queue",
+            "kind": "queue",
+            "size": "small",
+            "workers": 2
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "cache"
+          },
+          {
+            "from": "feed",
+            "to": "profile"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-search"
+          },
+          {
+            "from": "lb-search",
+            "to": "search"
+          },
+          {
+            "from": "gateway",
+            "to": "upload"
+          },
+          {
+            "from": "upload",
+            "to": "queue"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    }
+  ]
+}

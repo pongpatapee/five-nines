@@ -128,6 +128,7 @@ export const CANONICAL_PATHS: Readonly<Record<ComponentKind, readonly (readonly 
   blobStorage: [['clients', 'blobStorage']],
   cdn: [['clients', 'cdn', 'blobStorage']],
   dns: [['clients', 'dns', 'loadBalancer', 'appServer']],
+  apiGateway: [['clients', 'apiGateway', 'loadBalancer', 'appServer']],
 };
 
 const DATA: readonly Endpoint[] = ['cache', 'database', 'readReplicas', 'shards'];
@@ -145,6 +146,11 @@ export function diagramContext(kinds: readonly Endpoint[]): ConnectionContext {
     payments: kinds.some((kind) => PAYMENTS.includes(kind)),
     dynamic: kinds.some((kind) => DYNAMIC.includes(kind)),
     media: kinds.some((kind) => MEDIA.includes(kind)),
+    // A gateway's diagram is a level with services; calls between them aren't drawn.
+    services: kinds.includes('apiGateway'),
+    calls: false,
+    asyncCalls: false,
+    cacheable: false,
   };
 }
 

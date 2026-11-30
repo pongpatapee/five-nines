@@ -1,0 +1,706 @@
+{
+  "id": "24-everything-feed",
+  "title": "Everything Feed",
+  "concept": "Launch day: surviving dependencies",
+  "briefing": [
+    "Launch day for the Everything Feed: 1,000 pages a second, and a half-minute burst of 2,000. Each page checks the user's token with auth (1 ms), loads posts (14 ms, and one call in 200 fails), then asks recommendations for a box (20 ms, optional).",
+    "At some point the busiest auth server crashes. In the burst, recommendations need 40 vCPUs; the budget buys 32.",
+    "Pages must answer within 300 ms (p99). $2,750 a month."
+  ],
+  "debrief": [
+    "Three dependencies, three answers: auth comes off the path at the gateway, flaky posts calls are retried within a budget, and slow recommendations are cut at 100 ms.",
+    "Each is a decision about what the feed does when something it calls is down, flaky or slow. Without one of them, the feed inherits that failure.",
+    "In an interview: for every dependency, ask what happens when it's down, slow or wrong, and design the answer: remove it, retry it, time it out, or degrade without it."
+  ],
+  "components": [
+    "appServer",
+    "loadBalancer",
+    "apiGateway"
+  ],
+  "durationSec": 180,
+  "seed": 2424,
+  "workload": {
+    "timeoutMs": 1000,
+    "traffic": [
+      {
+        "atSec": 0,
+        "rps": 1000
+      },
+      {
+        "atSec": 60,
+        "rps": 1000
+      },
+      {
+        "atSec": 62,
+        "rps": 2000
+      },
+      {
+        "atSec": 90,
+        "rps": 2000
+      },
+      {
+        "atSec": 92,
+        "rps": 1000
+      },
+      {
+        "atSec": 180,
+        "rps": 1000
+      }
+    ],
+    "services": [
+      {
+        "id": "feed",
+        "label": "feed",
+        "cpuMs": 5,
+        "calls": [
+          {
+            "service": "auth"
+          },
+          {
+            "service": "posts"
+          },
+          {
+            "service": "recs",
+            "optional": true
+          }
+        ]
+      },
+      {
+        "id": "auth",
+        "label": "auth",
+        "cpuMs": 1,
+        "authorizer": true
+      },
+      {
+        "id": "posts",
+        "label": "posts",
+        "cpuMs": 14,
+        "errorRate": 0.005
+      },
+      {
+        "id": "recs",
+        "label": "recommendations",
+        "cpuMs": 20
+      }
+    ],
+    "classes": [
+      {
+        "id": "feeds",
+        "label": "feeds",
+        "path": "/",
+        "share": 1,
+        "entry": "feed"
+      }
+    ]
+  },
+  "events": [
+    {
+      "atSec": 30,
+      "kind": "instanceFailure",
+      "target": {
+        "kind": "appServer",
+        "pick": "busiest",
+        "service": "auth"
+      }
+    }
+  ],
+  "requirements": {
+    "p99Ms": 300,
+    "budgetUsdPerMonth": 2750
+  },
+  "estimate": {
+    "quantity": "serviceVcpusAtPeak",
+    "service": "recs",
+    "answer": 40
+  },
+  "solutions": [
+    {
+      "name": "Tokens at the edge, retries, a timeout",
+      "explanation": "The gateway checks tokens, the feed retries twice within a budget, and gives up on recommendations at 100 ms.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "tokenChecks": true
+          },
+          {
+            "id": "lb-feed",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "callTimeoutMs": 100,
+            "fallback": true,
+            "retries": 2,
+            "retryBudget": true
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          },
+          {
+            "id": "lb-recs",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "recs",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "recs"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-feed"
+          },
+          {
+            "from": "lb-feed",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          },
+          {
+            "from": "feed",
+            "to": "lb-recs"
+          },
+          {
+            "from": "lb-recs",
+            "to": "recs"
+          }
+        ]
+      },
+      "expectedGrade": "mastered"
+    },
+    {
+      "name": "One retry",
+      "explanation": "One budgeted retry is enough for posts' flakiness: 1 call in 40,000 fails twice.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "tokenChecks": true
+          },
+          {
+            "id": "lb-feed",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "callTimeoutMs": 100,
+            "fallback": true,
+            "retries": 1,
+            "retryBudget": true
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          },
+          {
+            "id": "lb-recs",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "recs",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "recs"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-feed"
+          },
+          {
+            "from": "lb-feed",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          },
+          {
+            "from": "feed",
+            "to": "lb-recs"
+          },
+          {
+            "from": "lb-recs",
+            "to": "recs"
+          }
+        ]
+      },
+      "expectedGrade": "star"
+    }
+  ],
+  "antiSolutions": [
+    {
+      "name": "No timeout",
+      "explanation": "In the burst the feed waits on recommendations until its slots run out.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "tokenChecks": true
+          },
+          {
+            "id": "lb-feed",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "fallback": true,
+            "retries": 2,
+            "retryBudget": true
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          },
+          {
+            "id": "lb-recs",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "recs",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "recs"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-feed"
+          },
+          {
+            "from": "lb-feed",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          },
+          {
+            "from": "feed",
+            "to": "lb-recs"
+          },
+          {
+            "from": "lb-recs",
+            "to": "recs"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability",
+        "latency"
+      ]
+    },
+    {
+      "name": "50 ms for everything",
+      "explanation": "The timeout covers posts too, and in the burst posts calls take longer than 50 ms: they time out and the pages fail.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "tokenChecks": true
+          },
+          {
+            "id": "lb-feed",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "callTimeoutMs": 50,
+            "fallback": true,
+            "retries": 2,
+            "retryBudget": true
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          },
+          {
+            "id": "lb-recs",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "recs",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "recs"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-feed"
+          },
+          {
+            "from": "lb-feed",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          },
+          {
+            "from": "feed",
+            "to": "lb-recs"
+          },
+          {
+            "from": "lb-recs",
+            "to": "recs"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    },
+    {
+      "name": "No retries",
+      "explanation": "One posts call in 200 fails, and so does its page.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway",
+            "tokenChecks": true
+          },
+          {
+            "id": "lb-feed",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "callTimeoutMs": 100,
+            "fallback": true
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          },
+          {
+            "id": "lb-recs",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "recs",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "recs"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-feed"
+          },
+          {
+            "from": "lb-feed",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          },
+          {
+            "from": "feed",
+            "to": "lb-recs"
+          },
+          {
+            "from": "lb-recs",
+            "to": "recs"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    },
+    {
+      "name": "One auth server",
+      "explanation": "Every page calls one auth server; when it crashes, every page fails.",
+      "design": {
+        "nodes": [
+          {
+            "id": "gateway",
+            "kind": "apiGateway"
+          },
+          {
+            "id": "lb-feed",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "feed",
+            "kind": "appServer",
+            "size": "large",
+            "instances": 2,
+            "services": [
+              "feed"
+            ],
+            "callTimeoutMs": 100,
+            "fallback": true,
+            "retries": 2,
+            "retryBudget": true
+          },
+          {
+            "id": "lb-posts",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "posts",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "posts"
+            ]
+          },
+          {
+            "id": "lb-recs",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "recs",
+            "kind": "appServer",
+            "size": "xlarge",
+            "instances": 2,
+            "services": [
+              "recs"
+            ]
+          },
+          {
+            "id": "lb-auth",
+            "kind": "loadBalancer",
+            "healthCheckIntervalSec": 5,
+            "retryOnConnectFailure": true
+          },
+          {
+            "id": "auth",
+            "kind": "appServer",
+            "size": "medium",
+            "instances": 1,
+            "services": [
+              "auth"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "lb-feed"
+          },
+          {
+            "from": "lb-feed",
+            "to": "feed"
+          },
+          {
+            "from": "feed",
+            "to": "lb-posts"
+          },
+          {
+            "from": "lb-posts",
+            "to": "posts"
+          },
+          {
+            "from": "feed",
+            "to": "lb-recs"
+          },
+          {
+            "from": "lb-recs",
+            "to": "recs"
+          },
+          {
+            "from": "feed",
+            "to": "lb-auth"
+          },
+          {
+            "from": "lb-auth",
+            "to": "auth"
+          }
+        ]
+      },
+      "expectedFailure": [
+        "availability"
+      ]
+    }
+  ]
+}

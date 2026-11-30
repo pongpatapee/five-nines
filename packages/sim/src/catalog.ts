@@ -37,6 +37,34 @@ export const LOAD_BALANCER = {
   latencyMs: 1,
 } as const;
 
+/**
+ * Services (Saga 2, `services.ts`). An app server instance keeps at most `inFlightPerVcpu` × its vCPUs requests in
+ * flight (threads, connections): a request holds a slot while it runs and while it waits on another service.
+ */
+export const SERVICE_CALLS = {
+  inFlightPerVcpu: 25,
+  /** The call timeouts a caller can set, in ms. Unset means it waits as long as the callee takes. */
+  timeoutsMs: [50, 100, 250, 500, 1_000] as const,
+  /** Most retries of one call. */
+  maxRetries: 3,
+  /** A retry budget lets retries be at most this share of a caller's calls (as gRPC and Finagle do). */
+  retryBudgetShare: 0.1,
+} as const;
+
+/**
+ * An API gateway (Amazon API Gateway-like): the clients' one address, routing each request by its path to the service
+ * that handles it, with optional per-path rate limits and token checks. Deviation: the real one bills per request; the
+ * game charges a flat fee, like a self-run gateway (docs/design.md, "Services and request classes").
+ */
+export const API_GATEWAY = {
+  usdPerMonth: 90,
+  maxRps: 100_000,
+  /** Time it adds to a request: routing, and checking the token when it does. */
+  latencyMs: 2,
+  /** The rate limits a path can be given, requests a second. */
+  rateLimitsRps: [100, 250, 500, 1_000, 2_500, 5_000, 10_000] as const,
+} as const;
+
 /** Availability needed for each grade. Requests that fail or time out count against it. */
 export const AVAILABILITY_TIERS = {
   pass: 0.999,
@@ -59,6 +87,7 @@ export const COMPONENT_LABELS = {
   blobStorage: 'Blob storage',
   cdn: 'CDN',
   dns: 'DNS routing',
+  apiGateway: 'API gateway',
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -162,6 +191,11 @@ export const QUEUE = {
   /** One worker's monthly price (a small VM). */
   workerUsdPerMonth: 60,
   maxWorkers: 64,
+  /**
+   * vCPUs of one worker (a small VM). Workers that run a service's jobs (an async call, `services.ts`) each work on this
+   * many at a time, so they drain workers × vCPU ÷ the job's CPU time jobs a second.
+   */
+  workerVcpu: 2,
 } as const;
 
 /** An external payment provider. It bills per charge, outside the infrastructure budget. */

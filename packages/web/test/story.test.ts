@@ -79,6 +79,9 @@ describe('every level', () => {
     if (trouble) {
       expect(trouble).toMatch(/at some point/);
       expect(trouble).not.toMatch(/\d/);
+      // Every event says something: no empty clause ("heh. at some point, .").
+      expect(trouble, level.id).toMatch(/^heh\. at some point, \w.*\w\.$/);
+      expect(trouble).not.toMatch(/, and \./);
     }
   });
 
@@ -104,13 +107,16 @@ describe('every written chapter', () => {
     for (const line of founderLines(promotion.beats)) expect(withoutTitles(line)).not.toMatch(/\d/);
   });
 
-  it('climbs the ladder: Synergy Intern, 10x Engineer, Paradigm Architect, Chief Disruption Officer, Engineer', () => {
+  it('climbs the ladder: Synergy Intern to Engineer in Saga 1, then Senior, Staff and Principal Engineer in Saga 2', () => {
     expect([story.startingTitle, ...WRITTEN.map(([id]) => story.promotions[id]!.title)]).toEqual([
       'Synergy Intern',
       '10x Engineer',
       'Paradigm Architect',
       'Chief Disruption Officer',
       'Engineer',
+      'Senior Engineer',
+      'Staff Engineer',
+      'Principal Engineer',
     ]);
   });
 

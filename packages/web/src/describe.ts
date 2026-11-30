@@ -14,6 +14,9 @@ export const FAILURE_REASON_TEXT: Record<FailureReason, string> = {
   deadline_missed: 'orders waited past the deadline before being charged',
   region_down: 'requests sent into a region that had gone dark',
   throttled: 'refused GETs over its limit a second',
+  saturated: 'refused requests: every in-flight slot was held by a request waiting on another service',
+  service_error: 'a service call failed, and nothing retried it or fell back',
+  call_timeout: 'gave up on a call to another service after its call timeout',
 };
 
 /**
