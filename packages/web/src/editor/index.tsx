@@ -24,6 +24,7 @@ import {
   type Draft,
   type XY,
 } from '../canvas/index.ts';
+import { posthog } from '../posthog.ts';
 import { isTypingTarget, PALETTE_DRAG_TYPE } from './config.ts';
 import { Inspector } from './Inspector.tsx';
 import { IssueList } from './IssueList.tsx';
@@ -98,10 +99,11 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
   );
 
   // Adding components.
-  const addAt = (kind: ComponentKind, position: XY) => {
+  const addAt = (kind: ComponentKind, position: XY, addMethod: 'palette' | 'drag_and_drop') => {
     if (!level.components.includes(kind)) return;
     const id = nextNodeId(draft, kind);
     onDraftChange(addNode(draft, createNodeSpec(kind, id, level), position));
+    posthog.capture('design_component_added', { level_id: level.id, component_kind: kind, add_method: addMethod });
     setSelection({ kind: 'node', id });
   };
 
@@ -110,7 +112,7 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
     const handle = handleRef.current;
     const occupied = occupiedRects(draft, handle?.getNodeRects() ?? {});
     const position = findFreeSpot({ preferred: preferredPosition(draft, kind), occupied });
-    addAt(kind, position);
+    addAt(kind, position, 'palette');
     if (!handle) return;
     const viewport = revealViewport({
       viewport: handle.getViewport(),
@@ -133,7 +135,7 @@ export function Editor({ level, draft, onDraftChange, issues, onRun, onReset, no
     const handle = handleRef.current;
     if (!kind || !handle) return;
     event.preventDefault();
-    addAt(kind, centeredAt(handle.clientToFlow({ x: event.clientX, y: event.clientY })));
+    addAt(kind, centeredAt(handle.clientToFlow({ x: event.clientX, y: event.clientY })), 'drag_and_drop');
   };
 
   // Sidebar actions.

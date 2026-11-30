@@ -6,6 +6,8 @@ import { DesignCanvas, draftFromDesign } from '../canvas/index.ts';
 import type { Draft } from '../canvas/types.ts';
 import { Editor } from '../editor/index.tsx';
 import { runEvaluation } from '../engine/index.ts';
+import { simulationLogger } from '../posthog-logs.ts';
+import { posthog } from '../posthog.ts';
 import { Playback } from '../playback/index.tsx';
 import { DebriefPanel, ResultsView } from '../results/index.ts';
 import { navigate, routeHref } from '../routing.ts';
@@ -78,11 +80,15 @@ function LevelPage({ level }: LevelScreenProps) {
   );
   const handleRun = useCallback(() => {
     if (hasErrors) return;
+    const componentCount = draft.design.nodes.length - 1;
+    posthog.capture('simulation_started', { level_id: level.id, component_count: componentCount });
+    simulationLogger.info('simulation started', { event: 'simulation_started', level_id: level.id, component_count: componentCount });
     setDebriefOpen(false);
     dispatch({ type: 'run', runId: ++runCounter.current, draft });
-  }, [draft, hasErrors]);
+  }, [draft, hasErrors, level.id]);
   const handleReset = useCallback(() => {
     progressStore.getState().resetDraft(level.id);
+    posthog.capture('level_reset', { level_id: level.id });
     dispatch({ type: 'edit' });
   }, [level.id]);
 
@@ -112,9 +118,29 @@ function LevelPage({ level }: LevelScreenProps) {
       inflight.current = { runId, promise: runEvaluation(level.id, snapshot.design) };
     }
     inflight.current.promise.then(
-      (evaluation) => dispatch({ type: 'evaluated', runId, evaluation }),
-      (error: unknown) =>
-        dispatch({ type: 'evaluationFailed', runId, message: error instanceof Error ? error.message : String(error) }),
+      (evaluation) => {
+        if (evaluation.status === 'invalid') {
+          dispatch({ type: 'evaluated', runId, evaluation });
+          return;
+        }
+        const componentCount = snapshot.design.nodes.length - 1;
+        posthog.capture('simulation_completed', {
+          level_id: level.id,
+          grade: evaluation.grade,
+          component_count: componentCount,
+        });
+        simulationLogger.info('simulation completed', {
+          event: 'simulation_completed',
+          level_id: level.id,
+          grade: evaluation.grade,
+          component_count: componentCount,
+        });
+        dispatch({ type: 'evaluated', runId, evaluation });
+      },
+      (error: unknown) => {
+        simulationLogger.error('simulation failed', { event: 'simulation_failed', level_id: level.id, failure_source: 'worker' });
+        dispatch({ type: 'evaluationFailed', runId, message: error instanceof Error ? error.message : String(error) });
+      },
     );
   }, [evaluating, level.id]);
 
@@ -127,13 +153,14 @@ function LevelPage({ level }: LevelScreenProps) {
   const solutionCosts = peekCosts(bestGrade, peeked);
   const showSolution = useCallback(() => {
     const open = () => {
+      posthog.capture('solution_revealed', { level_id: level.id, progress_cost: solutionCosts });
       setHintsOpen(false);
       if (mode.kind === 'result') dispatch({ type: 'showView', view: 'debrief' });
       else setDebriefOpen(true);
     };
     if (solutionCosts) setConfirmingPeek(() => open);
     else open();
-  }, [mode.kind, solutionCosts]);
+  }, [level.id, mode.kind, solutionCosts]);
   const confirmPeek = useCallback(() => {
     progressStore.getState().recordPeek(level.id);
     const open = confirmingPeek;
@@ -143,6 +170,7 @@ function LevelPage({ level }: LevelScreenProps) {
   const handleLoadSolution = useCallback(
     (design: Design) => {
       progressStore.getState().loadSolution(level.id, draftFromDesign(design));
+      posthog.capture('solution_loaded', { level_id: level.id, component_count: design.nodes.length - 1 });
       setDebriefOpen(false);
       dispatch({ type: 'edit' });
     },

@@ -2,6 +2,7 @@ import { isCloseEstimate, levelNumbers, solveEstimate, type Estimate, type Level
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { playCue } from '../audio/sfx.ts';
 import { formatEstimate } from '../format.ts';
+import { posthog } from '../posthog.ts';
 import type { BadgeId } from '../progression/index.ts';
 import type { EstimateRecord } from '../state/index.ts';
 import { cast, CastLine, marks, NapkinWorking, NumbersBox } from '../theme/index.ts';
@@ -70,6 +71,7 @@ export function EstimateStep({ level, estimate, record, onAnswer, onSkip, onClos
       return;
     }
     const close = isCloseEstimate(guess, estimate.answer);
+    posthog.capture('estimate_submitted', { level_id: level.id, estimate_quantity: estimate.quantity, close });
     const badges = onAnswer(guess, close);
     if (badges.length > 0) setTimeout(() => playCue('badge'), 400);
     setPhase({ kind: 'answered', guess, close, badges });
