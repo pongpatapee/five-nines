@@ -161,9 +161,12 @@ export function CampaignMap({
         </svg>
       </div>
 
-      <CastLine role="mentor" className="campaign-map__mentor" size={56}>
-        {NOTEBOOK_SCRIPT.mentorWelcome}
-      </CastLine>
+      {/* The welcome opens the notebook. Later sagas' pages leave the corner it covers to the page turn back. */}
+      {!saga.previous && (
+        <CastLine role="mentor" className="campaign-map__mentor" size={56}>
+          {NOTEBOOK_SCRIPT.mentorWelcome}
+        </CastLine>
+      )}
     </div>
   );
 }

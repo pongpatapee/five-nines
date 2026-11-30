@@ -76,6 +76,9 @@ export const troublemakerTease = (level: Level): string | null => situations.tro
 /** How an event reads on the timeline and in the postmortem: crashes are credited to the troublemaker. */
 export const eventCaption = (event: SimEvent) => situations.eventCaption(event, cast);
 
+/** The events worth a line in a log or a mark on the timeline: one per node for a service crash. */
+export const loggedEvents = situations.loggedEvents;
+
 /** The mentor's hint ladder for a failed run. */
 export const hintLadder = (level: Level, story: situations.FailureStory) => situations.hintLadder(level, story, cast);
 

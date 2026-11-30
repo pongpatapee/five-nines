@@ -7,7 +7,7 @@ import { memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent
 import { formatCount, formatMs, formatSimTime } from '../format.ts';
 import { areaPath, linePath, niceCeil, timeAtPointer } from './charts.ts';
 import { isFailingRate, type LiveFrame } from '../canvas/types.ts';
-import { eventCaption } from '../theme/index.ts';
+import { eventCaption, loggedEvents } from '../theme/index.ts';
 
 export interface TimelineStripProps {
   timeline: readonly TimelineFrame[];
@@ -85,7 +85,7 @@ export function TimelineStrip(props: TimelineStripProps) {
         <Charts timeline={timeline} p99RequirementMs={props.p99RequirementMs} exhaustedAtSec={props.exhaustedAtSec} />
         <div className="pb-timeline__played" style={{ width: `${percent}%` }} />
         <div className="pb-timeline__playhead" style={{ left: `${percent}%` }} />
-        {props.events.map((event, i) => (
+        {loggedEvents(props.events).map((event, i) => (
           <div
             key={i}
             className={`pb-timeline__event pb-timeline__event--${event.kind}`}

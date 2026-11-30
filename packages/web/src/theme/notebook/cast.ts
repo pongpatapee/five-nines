@@ -67,7 +67,9 @@ function troublemakerTease(stress: LevelStress): string {
 function troublemakerNote(strike: Strike): string {
   switch (strike.kind) {
     case 'crash':
-      return `${MEMBERS.troublemaker.name} unplugged instance ${strike.instance + 1}`;
+      return strike.bug
+        ? `${MEMBERS.troublemaker.name}: the bug took instance ${strike.instance + 1}`
+        : `${MEMBERS.troublemaker.name} unplugged instance ${strike.instance + 1}`;
     case 'cacheRestart':
       return `${MEMBERS.troublemaker.name} rebooted it: empty`;
     case 'hotKey':
@@ -254,10 +256,13 @@ export const NOTEBOOK_SCRIPT: CastScript = {
   troublemakerTease,
   troublemakerNote,
   troublemakerCrash: (nodeId, instance) => `${MEMBERS.troublemaker.name} pulls the plug on ${nodeId} instance ${instance + 1}`,
+  troublemakerServiceCrash: (nodeId, label) => `${MEMBERS.troublemaker.name} sends ${label}: every ${nodeId} instance crashes`,
   troublemakerCacheRestart: (nodeId) => `${MEMBERS.troublemaker.name} reboots ${nodeId}`,
   troublemakerHotKey: (label) => `${MEMBERS.troublemaker.name} makes ${label} go viral`,
   troublemakerRegionOutage: (region) => `${MEMBERS.troublemaker.name} switches off ${region} (${REGION_NAMES[region].place})`,
   mentorHints: MENTOR_HINTS,
+  mentorServiceCrash:
+    'Ahem. A bug, not a dead machine: every copy running that code crashed. What else was running it?',
   mentorSignOff: "Mistakes rub out. That's what I'm for.",
   mentorWelcome: 'Rule one, kid: every box you draw can break. Plan for it.',
   mentorPostmortemLead: `${MEMBERS.mentor.name} leans in:`,

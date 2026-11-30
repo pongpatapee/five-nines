@@ -158,6 +158,8 @@ export function checkSummary(issues: readonly DesignIssue[]): CheckSummary {
  */
 export function eventCaption(event: SimEvent, script: CastScript): { text: string; byTroublemaker: boolean } {
   if (event.kind === 'instanceFailed' && event.instance !== undefined) {
+    // A service crash (a bug in code every copy runs) carries its label; a lone instance failure doesn't.
+    if (event.label !== undefined) return { text: script.troublemakerServiceCrash(event.nodeId, event.label), byTroublemaker: true };
     return { text: script.troublemakerCrash(event.nodeId, event.instance), byTroublemaker: true };
   }
   if (event.kind === 'cacheRestarted') {
@@ -172,9 +174,25 @@ export function eventCaption(event: SimEvent, script: CastScript): { text: strin
   return { text: event.message, byTroublemaker: false };
 }
 
+/**
+ * The events worth a line in a log: a service crash takes every instance running the code at once, and the engine logs
+ * each; the log keeps the first per node, whose caption speaks for all of them.
+ */
+export function loggedEvents(events: readonly SimEvent[]): SimEvent[] {
+  const seen = new Set<string>();
+  return events.filter((event) => {
+    if (event.kind !== 'instanceFailed' || event.label === undefined) return true;
+    const key = `${event.atSec}|${event.nodeId}|${event.label}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** A scripted event the troublemaker caused, pinned to the node it struck, for its note on the canvas. */
 export type Strike =
-  | { kind: 'crash'; nodeId: string; instance: number; atSec: number }
+  /** `bug`: the service crash that took it, as the level words it, when a bug rather than a lone failure did. */
+  | { kind: 'crash'; nodeId: string; instance: number; atSec: number; bug?: string }
   | { kind: 'cacheRestart'; nodeId: string; atSec: number }
   | { kind: 'hotKey'; nodeId: string; label: string; atSec: number }
   | { kind: 'regionOutage'; nodeId: string; region: RegionId; atSec: number };
@@ -199,7 +217,7 @@ export function recentStrikes(events: readonly SimEvent[], timeSec: number, desi
     if (event.atSec > timeSec || timeSec - event.atSec > STRIKE_NOTE_SEC) continue;
     let strike: Strike | null = null;
     if (event.kind === 'instanceFailed' && event.instance !== undefined) {
-      strike = { kind: 'crash', nodeId: event.nodeId, instance: event.instance, atSec: event.atSec };
+      strike = { kind: 'crash', nodeId: event.nodeId, instance: event.instance, atSec: event.atSec, ...(event.label ? { bug: event.label } : {}) };
     } else if (event.kind === 'cacheRestarted') {
       strike = { kind: 'cacheRestart', nodeId: event.nodeId, atSec: event.atSec };
     } else if (event.kind === 'hotKeyStarted' && event.label !== undefined && dataNode) {
@@ -303,6 +321,11 @@ export interface FailoverSituation {
   lostShare: number;
   /** The moment this describes: the freeze-frame, or the end of the run. */
   asOfSec: number;
+  /**
+   * The bug that crashed it, as the level words it, when a service crash took every instance running that code
+   * rather than one instance failing. A spare or a retry can't route around that.
+   */
+  bug: string | null;
   /** Whether this describes the whole run (the grade card) rather than a moment in it (the freeze-frame). */
   wholeRun: boolean;
 }
@@ -342,9 +365,14 @@ export function failoverSituation(
   const until = asOfSec === undefined ? end : Math.min(end, asOfSec);
   let lostRequests: number;
   let offered: number;
+  // A service crash downs every instance at once: what is lost is also what found none left behind the balancer.
+  const bug = crash.label !== undefined;
   if (asOfSec === undefined) {
     lostRequests = simulation.causes
-      .filter((cause) => cause.nodeId === crash.nodeId && cause.reason === 'instance_down')
+      .filter(
+        (cause) =>
+          (cause.nodeId === crash.nodeId && cause.reason === 'instance_down') || (bug && cause.reason === 'no_healthy_backend'),
+      )
       .reduce((sum, cause) => sum + cause.requests, 0);
     offered = simulation.totalRequests;
   } else {
@@ -353,7 +381,8 @@ export function failoverSituation(
     for (const frame of simulation.timeline) {
       if (frame.atSec >= until) break;
       offered += frame.offeredRps;
-      if (frame.atSec >= Math.floor(crash.atSec)) lostRequests += frame.nodes[crash.nodeId]?.failedRps ?? 0;
+      if (frame.atSec < Math.floor(crash.atSec)) continue;
+      lostRequests += bug ? frame.failedRps : (frame.nodes[crash.nodeId]?.failedRps ?? 0);
     }
   }
 
@@ -371,6 +400,7 @@ export function failoverSituation(
     lostShare: offered > 0 ? lostRequests / offered : 0,
     asOfSec: asOfSec === undefined ? end : until,
     wholeRun: asOfSec === undefined,
+    bug: crash.label ?? null,
   };
 }
 

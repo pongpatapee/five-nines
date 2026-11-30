@@ -78,6 +78,8 @@ export interface CastScript {
   troublemakerNote(strike: Strike): string;
   /** A crash, credited to the troublemaker on the timeline and in the postmortem's event log. */
   troublemakerCrash(nodeId: string, instance: number): string;
+  /** A service crash, credited the same way: `label` is what set off the bug, as the level words it. One line a node. */
+  troublemakerServiceCrash(nodeId: string, label: string): string;
   /** A cache restart, credited to the troublemaker the same way. */
   troublemakerCacheRestart(nodeId: string): string;
   /** A hot key, credited to the troublemaker: `label` is what turned hot, as the level words it. */
@@ -86,6 +88,8 @@ export interface CastScript {
   troublemakerRegionOutage(region: RegionId): string;
   /** The mentor's nudge for each failure reason: points at the fix without giving it away. */
   mentorHints: Readonly<Record<FailureReason, string>>;
+  /** The mentor's nudge when a service crash, not a lone instance, failed the run: no spare routes around a bug. */
+  mentorServiceCrash: string;
   /** The mentor's line when there's nothing specific to say. */
   mentorSignOff: string;
   /** The mentor's standing advice beside the campaign map. */

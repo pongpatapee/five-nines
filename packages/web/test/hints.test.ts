@@ -15,6 +15,7 @@ import {
   HINT_TOPICS,
   latencyAt,
   latencyWorthNoting,
+  loggedEvents,
   worstLatency,
   type FailureStory,
 } from '../src/theme/situations.ts';
@@ -123,6 +124,24 @@ describe('failover', () => {
     expect(s.retries).toBe(true);
     expect(s.lostShare).toBeLessThan(0.0001);
     expect(cast.failoverLines(s).join(' ')).toMatch(/Retries sent its share/);
+  });
+
+  it('tells a service crash (a bug every copy runs) from a lone dead instance, and counts what it really lost', () => {
+    const monolith = getLevel('16-the-monolith')!;
+    const design = anti(monolith, 'One program on three servers');
+    const evaluation = graded(monolith, design);
+    const s = failoverSituation(design, evaluation.simulation)!;
+    expect(s.bug).toBe('a cursed spreadsheet');
+    // Every instance went down, so the loss is the run's, not one instance's share.
+    expect(s.lostShare).toBeCloseTo(1 - evaluation.simulation.availability, 2);
+    expect(cast.failoverLines(s).join(' ')).toMatch(/every app instance runs: all went down at once/);
+    expect(cast.failoverLines(s).join(' ')).not.toMatch(/Retries sent its share/);
+    // The live log gives the crash one line, not one per instance.
+    const crashes = evaluation.simulation.events.filter((event) => event.kind === 'instanceFailed');
+    expect(crashes.length).toBe(3);
+    expect(loggedEvents(crashes).map((event) => cast.troublemakerServiceCrash(event.nodeId, event.label!))).toEqual([
+      'Smudge sends a cursed spreadsheet: every app instance crashes',
+    ]);
   });
 
   it('is absent when nothing crashed', () => {

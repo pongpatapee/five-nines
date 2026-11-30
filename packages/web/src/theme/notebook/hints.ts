@@ -79,6 +79,13 @@ export function mentorLatency(s: LatencySituation): string {
 // ---------------------------------------------------------------------------- failover
 
 export function failoverLines(s: FailoverSituation): string[] {
+  if (s.bug !== null) {
+    const lost = `${formatCount(s.lostRequests)} requests (${share(s.lostShare)} of ${s.wholeRun ? 'the run' : 'all so far'})`;
+    return [
+      `At ${formatSimTime(s.crashedAtSec)}, ${s.bug} crashed code every ${s.nodeId} instance runs: all went down at once.`,
+      `No spare or retry routes around a bug. Lost: ${lost}.`,
+    ];
+  }
   const dead = instanceName(s.nodeId, s.instance, s.rotationSize);
   const lines = [`${dead} crashed at ${formatSimTime(s.crashedAtSec)}.`];
 
@@ -200,6 +207,9 @@ function why(story: FailureStory): string {
     case 'crash': {
       const f = story.failover;
       if (!f) return `${story.nodeId} lost its last instance, and nothing was left to serve the traffic.`;
+      if (f.bug !== null) {
+        return `${capitalize(f.bug)} crashed code every ${f.nodeId} instance runs, so they all went down together: ${formatCount(f.lostRequests)} requests, ${share(f.lostShare)} of the run. Health checks and retries had nowhere left to send them.`;
+      }
       const noticed =
         f.removedAtSec === null
           ? `${f.balancerId ?? 'Nothing'} never took it out of rotation`
@@ -285,6 +295,7 @@ export function mentorCallout(story: FailureStory): string {
     }
     case 'crash': {
       const f = story.failover;
+      if (f?.bug) return `${capitalize(f.bug)} crashed every ${f.nodeId} instance at once: ${share(f.lostShare)} lost. A pass allows ${PASS_BUDGET}.`;
       if (story.noneLeft || !f) return `${story.nodeId} had no healthy server left, so every request failed.`;
       const dead = instanceName(f.nodeId, f.instance, f.rotationSize);
       const traffic = f.rotationSize > 1 ? `1 in ${f.rotationSize} requests` : 'Every request';
