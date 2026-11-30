@@ -1,15 +1,12 @@
 /** The notebook theme's own wording, art helpers, map layout and stylesheets. */
-import { CHAPTERS, getLevel, isWritten, LEVELS } from '@five-nines/sim';
+import { CHAPTERS, getLevel, isWritten, LEVELS, SAGAS, sagaChapters } from '@five-nines/sim';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NOTEBOOK_SCRIPT, roughly } from '../src/theme/notebook/cast.ts';
 import { loopPath } from '../src/theme/notebook/ink.tsx';
 import {
-  CHAPTER_LABELS,
-  LEVEL_SLOTS,
-  PLANNED_CHAPTER_PAGES,
-  TRAIL_SEGMENTS,
+  SAGA_MAPS,
 } from '../src/theme/notebook/mapLayout.ts';
 import { TALLY_STROKES, tallyState } from '../src/theme/notebook/tally.ts';
 import { levelStress } from '../src/theme/situations.ts';
@@ -102,11 +99,17 @@ describe('ink loop', () => {
 });
 
 describe('campaign map layout', () => {
-  it('has a slot and a trail segment for every level, and a label for every chapter', () => {
-    expect(LEVEL_SLOTS.length).toBeGreaterThanOrEqual(LEVELS.length);
-    expect(TRAIL_SEGMENTS.length).toBeGreaterThanOrEqual(LEVELS.length);
-    expect(CHAPTER_LABELS.length).toBeGreaterThanOrEqual(CHAPTERS.length);
-    expect(PLANNED_CHAPTER_PAGES.length).toBeGreaterThanOrEqual(CHAPTERS.filter((c) => !isWritten(c)).length);
+  it('gives every saga a slot and a trail segment for each of its levels, and a label for each of its chapters', () => {
+    for (const saga of SAGAS) {
+      const chapters = sagaChapters(CHAPTERS, saga.id).filter(isWritten);
+      const levels = chapters.flatMap((chapter) => chapter.levelIds);
+      const map = SAGA_MAPS[saga.id];
+      expect(map.levelSlots.length, saga.title).toBe(levels.length);
+      expect(map.trailSegments.length, saga.title).toBe(levels.length);
+      expect(map.chapterLabels.length, saga.title).toBe(chapters.length);
+    }
+    // Every level is on some saga's page.
+    expect(SAGAS.flatMap((saga) => sagaChapters(CHAPTERS, saga.id)).flatMap((c) => c.levelIds)).toHaveLength(LEVELS.length);
   });
 });
 

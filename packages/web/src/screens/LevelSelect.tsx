@@ -1,4 +1,4 @@
-import { CHAPTERS, LEVELS, type Grade, type Level } from '@five-nines/sim';
+import { CHAPTERS, LEVELS, SAGAS, type Grade, type Level } from '@five-nines/sim';
 import { useRef, useState } from 'react';
 import { SoundToggle } from '../audio/SoundToggle.tsx';
 import { capitalize, formatMs, formatUsd, GRADE_LABELS } from '../format.ts';
@@ -7,7 +7,17 @@ import { tierPercent } from '../results/grading.ts';
 import { navigate, routeHref } from '../routing.ts';
 import { useBadges, usePeekedLevels } from '../state/index.ts';
 import { CampaignMap, cast, CastLine, lockSituation, marks, ProfileCard, troublemakerTease, words } from '../theme/index.ts';
-import { career, defaultSelection, nextChapterTarget, replaySuggestion, useCampaign, type CampaignState } from './campaign.ts';
+import {
+  career,
+  defaultSelection,
+  nextChapterTarget,
+  replaySuggestion,
+  sagaOfIndex,
+  sagaSelection,
+  sagaView,
+  useCampaign,
+  type CampaignState,
+} from './campaign.ts';
 import { LevelProduct } from './LevelProduct.tsx';
 
 const { Arrow, Checkbox } = marks;
@@ -23,6 +33,8 @@ export function LevelSelect() {
   const badges = useBadges();
   const peeked = usePeekedLevels();
   const [selected, setSelected] = useState(() => defaultSelection(campaign));
+  // The map shows the saga of the selected page; turning the page selects a page in the other saga.
+  const saga = sagaOfIndex(selected);
   const card = useRef<HTMLElement>(null);
   const { best, nines, nextUp } = campaign;
   const { ladder, next } = career(best);
@@ -74,6 +86,8 @@ export function LevelSelect() {
               selected={selected}
               onSelect={select}
               onOpen={open}
+              saga={sagaView(campaign, saga)}
+              onTurn={(to) => setSelected(sagaSelection(campaign, to))}
             />
           </div>
         </div>
@@ -84,7 +98,8 @@ export function LevelSelect() {
             next={next}
             onSelectNext={() => next && select(next.levelIndex)}
             nines={nines}
-            nextChapter={nextChapterTarget(campaign)}
+            sagaNines={SAGAS.length > 1 ? { title: sagaView(campaign, saga).title, ...campaign.sagaNines[saga] } : null}
+            nextChapter={nextChapterTarget(campaign, saga)}
             badges={badges}
             levelLabel={levelLabel}
           />

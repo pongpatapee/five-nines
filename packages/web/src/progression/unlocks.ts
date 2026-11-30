@@ -8,7 +8,7 @@
  *   was open keep everything they played, and changing a threshold later can never lock a player out of their work.
  * - `unlockAll` (the developer escape hatch, `?unlock=all`) opens everything.
  */
-import { isWritten, type Chapter, type Grade } from '@five-nines/sim';
+import { isWritten, SAGAS, sagaChapters, sagaOf, type Chapter, type Grade, type SagaId } from '@five-nines/sim';
 import { isPassingGrade } from '../format.ts';
 import { ninesTotal } from './nines.ts';
 
@@ -22,12 +22,21 @@ import { ninesTotal } from './nines.ts';
  * - Growing Pains: 13, every chapter 1 page passed plus one star.
  * - Hypergrowth: 25, every page so far passed plus four tiers above a pass.
  * - Worldwide: 39, every page so far passed plus six tiers above a pass.
+ *
+ * Saga 2 counts its own nines from zero (`chapterAccess`), so the bars read the same way within it:
+ *
+ * - Breaking Up: open with the saga (which opens when Everything Tube is passed).
+ * - Dependencies: 13, every Breaking Up page passed plus one star.
+ * - Platform: 31, every page of the saga so far passed plus four tiers above a pass.
  */
 export const CHAPTER_UNLOCK_NINES: Readonly<Record<string, number>> = {
   'getting-online': 0,
   'growing-pains': 13,
   hypergrowth: 25,
   worldwide: 39,
+  'breaking-up': 0,
+  dependencies: 13,
+  platform: 31,
 };
 
 export interface Progress {
@@ -56,10 +65,15 @@ export function playOrder(chapters: readonly Chapter[]): string[] {
   return chapters.filter(isWritten).flatMap((chapter) => chapter.levelIds);
 }
 
-/** Whether the player holds enough nines for a chapter. Ignores the levels inside it. */
+/**
+ * Whether the player holds enough nines for a chapter, counting the nines of its own saga only: a saga's bars are its
+ * own, whatever the player banked before it. Ignores the levels inside the chapter.
+ */
 export function chapterAccess(chapters: readonly Chapter[], progress: Progress, chapterId: string): ChapterAccess {
   const needed = chapterThreshold(chapterId);
-  const have = ninesTotal(playOrder(chapters), progress.best).earned;
+  const chapter = chapters.find((c) => c.id === chapterId);
+  const saga = chapter ? sagaOf(chapter) : 1;
+  const have = ninesTotal(playOrder(sagaChapters(chapters, saga)), progress.best).earned;
   return progress.unlockAll || have >= needed ? { kind: 'open' } : { kind: 'locked', needed, have };
 }
 
@@ -93,4 +107,21 @@ export function openChapterIds(chapters: readonly Chapter[], progress: Progress)
  */
 export function nextUpLevelId(chapters: readonly Chapter[], best: Readonly<Record<string, Grade>>): string | null {
   return playOrder(chapters).find((id) => !isPassingGrade(best[id])) ?? null;
+}
+
+/** Whether a saga is open: the first always; a later one once the level that opens it is passed. */
+export type SagaAccess = { kind: 'open' } | { kind: 'locked'; levelId: string };
+
+export function sagaAccess(chapters: readonly Chapter[], progress: Progress, saga: SagaId): SagaAccess {
+  const unlockedBy = SAGAS.find((s) => s.id === saga)?.unlockedBy;
+  if (progress.unlockAll || unlockedBy === undefined || isPassingGrade(progress.best[unlockedBy])) return { kind: 'open' };
+  // A saga the player already has a grade in stays open, like any level they played.
+  const played = playOrder(sagaChapters(chapters, saga)).some((id) => progress.best[id] !== undefined);
+  return played ? { kind: 'open' } : { kind: 'locked', levelId: unlockedBy };
+}
+
+/** The saga a level belongs to. */
+export function sagaOfLevel(chapters: readonly Chapter[], levelId: string): SagaId {
+  const chapter = chapters.find((c) => c.levelIds.includes(levelId));
+  return chapter ? sagaOf(chapter) : 1;
 }

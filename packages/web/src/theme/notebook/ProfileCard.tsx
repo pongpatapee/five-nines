@@ -10,7 +10,7 @@ import { NOTEBOOK_STORY, PROFILE_CARD } from './story.ts';
  * ladder with the current rung marked; what earns the next promotion, as a button that finds that page on the map,
  * with the chapter's progress; and the nines and badges held. The badge list (how to earn each) is behind the seals.
  */
-export function ProfileCard({ ladder, next, onSelectNext, nines, nextChapter, badges, levelLabel }: ProfileCardProps) {
+export function ProfileCard({ ladder, next, onSelectNext, nines, sagaNines = null, nextChapter, badges, levelLabel }: ProfileCardProps) {
   const id = useId();
   const rank = ladder.find((rung) => rung.state === 'current')?.title ?? ladder[0]?.title ?? '';
   const earnedBadges = badgeCount(badges);
@@ -82,6 +82,12 @@ export function ProfileCard({ ladder, next, onSelectNext, nines, nextChapter, ba
               {nines.earned} / {nines.total}
             </b>{' '}
             {PROFILE_CARD.nines}
+            {sagaNines && (
+              <span className="id-card__opens">
+                {' '}
+                · {sagaNines.title}: <span className="num">{sagaNines.earned} / {sagaNines.total}</span>
+              </span>
+            )}
             {nextChapter && (
               <span className="id-card__opens"> · {PROFILE_CARD.opens(nextChapter.number, nextChapter.needed, nextChapter.written)}</span>
             )}

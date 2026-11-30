@@ -1,4 +1,4 @@
-import { CLIENTS_ID } from '@five-nines/sim';
+import { CLIENTS_ID, LEVELS } from '@five-nines/sim';
 import { describe, expect, it, vi } from 'vitest';
 import { addNode, createNodeSpec } from '../src/canvas/draft.ts';
 import { SAVE_VERSION, STORAGE_KEY, type StorageLike } from '../src/state/persistence.ts';
@@ -46,7 +46,7 @@ describe('progress store', () => {
     const { recordRun } = store.getState();
     expect(recordRun('01-hello-traffic', 'pass', [])).toMatchObject({
       levelNines: { before: 0, after: 3 },
-      totalNines: { before: 0, after: 3, total: 75 },
+      totalNines: { before: 0, after: 3, total: LEVELS.length * 5 },
       newBadges: [],
     });
     recordRun('02-scale-out', 'pass', ['rightSized']);

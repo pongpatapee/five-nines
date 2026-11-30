@@ -1,24 +1,14 @@
-import { isWritten, type Grade, type Level } from '@five-nines/sim';
+import { isWritten, sagaOf, type Grade, type Level, type SagaId } from '@five-nines/sim';
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { capitalize, GRADE_LABELS } from '../../format.ts';
 import { MAX_NINES_PER_LEVEL, ninesForGrade, type ChapterAccess, type LevelAccess } from '../../progression/index.ts';
 import { routeHref } from '../../routing.ts';
-import type { CampaignMapProps } from '../contract.ts';
+import type { CampaignMapProps, SagaTurn } from '../contract.ts';
 import { NOTEBOOK_SCRIPT } from './cast.ts';
 import { CastLine } from './Characters.tsx';
 import { NinesDots, paint } from './ink.tsx';
 import { NOTEBOOK_STORY } from './story.ts';
-import {
-  CHAPTER_LABELS,
-  chapterLabelWidth,
-  FINALE_SLOT,
-  LEVEL_SLOTS,
-  MAP_SIZE,
-  PLANNED_CHAPTER_PAGES,
-  TRAIL_SEGMENTS,
-  type ChapterWash,
-  type XYPoint,
-} from './mapLayout.ts';
+import { chapterLabelWidth, MAP_SIZE, SAGA_MAPS, type ChapterLabelLayout, type ChapterWash, type XYPoint } from './mapLayout.ts';
 
 const WASH: Record<ChapterWash, string> = {
   green: 'var(--wash-green)',
@@ -58,14 +48,15 @@ export function stopKeyAction(key: string, index: number, count: number): StopKe
 }
 
 /**
- * The contents page as a hand-drawn trail: the written chapters' levels, then the planned chapters as locked, dashed
- * placeholders. The trail is inked as far as the player has passed, pencilled beyond.
+ * The contents page as a hand-drawn trail, one saga to a page: the saga's chapters and levels, and a curled page
+ * corner to turn to the saga before or after it. The trail is inked as far as the player has passed, pencilled
+ * beyond. A saga still locked keeps its corner pencilled, with a padlock and what opens it.
  *
  * The stops are a list to pick from, not links: a click (or the arrow keys) selects a page, and the card beside the
  * map shows it, with its Play button. Enter or a double-click opens an open page directly. One stop is in the tab
  * order at a time: the selected one.
  *
- * The map is drawn for 880 units across. Its frame scrolls sideways when the page is narrower than it can shrink to.
+ * The map is drawn for 880 units across and scales to fit its frame.
  */
 export function CampaignMap({
   chapters,
@@ -78,21 +69,31 @@ export function CampaignMap({
   selected,
   onSelect,
   onOpen,
+  saga,
+  onTurn,
 }: CampaignMapProps) {
-  const written = chapters.filter(isWritten);
-  const planned = chapters.filter((chapter) => !isWritten(chapter));
+  const layout = SAGA_MAPS[saga.id];
+  const sagaChapters = chapters.filter((chapter) => sagaOf(chapter) === saga.id);
+  const written = sagaChapters.filter(isWritten);
+  const planned = sagaChapters.filter((chapter) => !isWritten(chapter));
+  /** The chapter's number in the whole campaign: Saga 2 carries on from Saga 1's. */
+  const chapterNumber = (id: string) => chapters.filter(isWritten).findIndex((chapter) => chapter.id === id) + 1;
+  /** This page's levels, by their index in the whole campaign (`levels`, `selected` and `nextUp` count that way). */
+  const shown = written.flatMap((chapter) => chapter.levelIds).map((id) => levels.findIndex((level) => level.id === id));
   const stops = useRef<(SVGGElement | null)[]>([]);
   const isOpen = (i: number) => (access[levels[i]!.id] ?? { kind: 'open' }).kind === 'open';
   const onKeyDown = (event: KeyboardEvent, i: number) => {
-    const action = stopKeyAction(event.key, i, levels.length);
+    const local = shown.indexOf(i);
+    const action = stopKeyAction(event.key, local, shown.length);
     if (!action) return;
     event.preventDefault();
     if (action.kind === 'open') {
       if (isOpen(i)) onOpen(i);
       return;
     }
-    onSelect(action.index);
-    stops.current[action.index]?.focus();
+    const target = shown[action.index]!;
+    onSelect(target);
+    stops.current[target]?.focus();
   };
   return (
     <div className="campaign-map">
@@ -101,55 +102,62 @@ export function CampaignMap({
           className="campaign-map__svg"
           viewBox={`0 0 ${MAP_SIZE.width} ${MAP_SIZE.height}`}
           role="group"
-          aria-label={`Campaign map. ${written.map((chapter, c) => `Chapter ${c + 1}, ${chapter.title}: ${chapter.levelIds.length} pages${chapterLockText(chapterAccess[chapter.id])}.`).join(' ')}${planned.length > 0 ? ' Later chapters coming soon.' : ''}`}
+          aria-label={`Campaign map, ${saga.title}: ${saga.nines.earned} of ${saga.nines.total} nines. ${written.map((chapter) => `Chapter ${chapterNumber(chapter.id)}, ${chapter.title}: ${chapter.levelIds.length} pages${chapterLockText(chapterAccess[chapter.id])}.`).join(' ')}${planned.length > 0 ? ' Later chapters coming soon.' : ''}`}
         >
           {written.map((chapter, c) => (
             <ChapterLabel
               key={chapter.id}
-              layout={CHAPTER_LABELS[c]!}
+              layout={layout.chapterLabels[c]!}
               title={chapter.title}
               lock={chapterAccess[chapter.id]}
               allHandsId={NOTEBOOK_STORY.allHands(chapter.id) ? chapter.id : null}
             >
-              Ch. {c + 1} · {chapter.title}
+              Ch. {chapterNumber(chapter.id)} · {chapter.title}
             </ChapterLabel>
           ))}
 
           <g filter="url(#nb-wobble)">
-            {TRAIL_SEGMENTS.map((d, i) => {
+            {layout.trailSegments.map((d, k) => {
               // A segment is inked once the page it leaves is passed.
-              const inked = i < levels.length - 1 && ninesForGrade(best[levels[i]!.id]) > 0;
-              return <path key={i} d={d} className={inked ? 'map-trail map-trail--ink' : 'map-trail'} />;
+              const from = shown[k];
+              const inked = from !== undefined && ninesForGrade(best[levels[from]!.id]) > 0 && (k < shown.length - 1 || saga.next !== null);
+              return <path key={k} d={d} className={inked ? 'map-trail map-trail--ink' : 'map-trail'} />;
             })}
           </g>
 
-          <LockedChapters titles={planned.map((chapter) => chapter.title)} firstNumber={written.length + 1} />
+          {layout.finale && <Finale at={layout.finale} />}
 
           <g role="listbox" aria-label="Pages">
-            {levels.map((level, i) => (
-              <LevelStop
-                key={level.id}
-                stopRef={(element) => {
-                  stops.current[i] = element;
-                }}
-                level={level}
-                index={i}
-                at={LEVEL_SLOTS[i]!}
-                capstone={written.some((chapter) => chapter.capstoneId === level.id)}
-                grade={best[level.id]}
-                peeked={peeked?.[level.id] === true}
-                current={i === nextUp}
-                selected={i === selected}
-                access={access[level.id] ?? { kind: 'open' }}
-                levelNumberOf={(id) => levels.findIndex((l) => l.id === id) + 1}
-                onClick={() => onSelect(i)}
-                onDoubleClick={() => {
-                  if (isOpen(i)) onOpen(i);
-                }}
-                onKeyDown={(event) => onKeyDown(event, i)}
-              />
-            ))}
+            {shown.map((i, k) => {
+              const level = levels[i]!;
+              return (
+                <LevelStop
+                  key={level.id}
+                  stopRef={(element) => {
+                    stops.current[i] = element;
+                  }}
+                  level={level}
+                  index={i}
+                  at={layout.levelSlots[k]!}
+                  capstone={written.some((chapter) => chapter.capstoneId === level.id)}
+                  grade={best[level.id]}
+                  peeked={peeked?.[level.id] === true}
+                  current={i === nextUp}
+                  selected={i === selected}
+                  access={access[level.id] ?? { kind: 'open' }}
+                  levelNumberOf={(id) => levels.findIndex((l) => l.id === id) + 1}
+                  onClick={() => onSelect(i)}
+                  onDoubleClick={() => {
+                    if (isOpen(i)) onOpen(i);
+                  }}
+                  onKeyDown={(event) => onKeyDown(event, i)}
+                />
+              );
+            })}
           </g>
+
+          {saga.previous && <PageTurn side="previous" turn={saga.previous} onTurn={onTurn} />}
+          {saga.next && <PageTurn side="next" turn={saga.next} onTurn={onTurn} />}
         </svg>
       </div>
 
@@ -157,6 +165,59 @@ export function CampaignMap({
         {NOTEBOOK_SCRIPT.mentorWelcome}
       </CastLine>
     </div>
+  );
+}
+
+/**
+ * A page corner, curled up, in the map's bottom corner: turning it shows the next (or previous) saga's page. A locked
+ * saga's corner is pencilled and padlocked, and says what opens it.
+ */
+function PageTurn({ side, turn, onTurn }: { side: 'previous' | 'next'; turn: SagaTurn; onTurn(saga: SagaId): void }) {
+  const next = side === 'next';
+  const { width: W, height: H } = MAP_SIZE;
+  const locked = turn.lockedUntil !== null;
+  const size = 64;
+  // The curl: the corner folded back over the page, its underside showing.
+  const curl = next
+    ? `M${W},${H - size} L${W - size},${H} L${W - size + 6},${H - size + 10} Z`
+    : `M0,${H - size} L${size},${H} L${size - 6},${H - size + 10} Z`;
+  const corner = next ? `M${W},${H - size} L${W - size},${H} L${W},${H} Z` : `M0,${H - size} L${size},${H} L0,${H} Z`;
+  const textX = next ? W - size - 12 : size + 12;
+  const anchor = next ? 'end' : 'start';
+  const label = next ? `${turn.title} ▸` : `◂ ${turn.title}`;
+  const go = () => {
+    if (!locked) onTurn(turn.id);
+  };
+  return (
+    <g
+      className="map-turn"
+      data-locked={locked}
+      role="button"
+      tabIndex={0}
+      aria-disabled={locked}
+      aria-label={locked ? `${turn.title}: locked. Pass ${turn.lockedUntil} to turn the page.` : `Turn the page to ${turn.title}`}
+      onClick={go}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          go();
+        }
+      }}
+    >
+      <path d={corner} className="map-turn__under" />
+      <path d={curl} className="map-turn__curl" strokeLinejoin="round" />
+      <text x={textX} y={H - (locked ? 30 : 16)} textAnchor={anchor} className="map-text map-turn__label">
+        {label}
+      </text>
+      {locked && (
+        <>
+          <Padlock at={{ x: next ? W - 22 : 22, y: H - size - 22 }} />
+          <text x={textX} y={H - 10} textAnchor={anchor} className="map-text map-text--lock-note">
+            pass {turn.lockedUntil} to turn the page
+          </text>
+        </>
+      )}
+    </g>
   );
 }
 
@@ -172,7 +233,7 @@ function ChapterLabel({
   allHandsId = null,
   children,
 }: {
-  layout: (typeof CHAPTER_LABELS)[number];
+  layout: ChapterLabelLayout;
   title: string;
   lock?: ChapterAccess;
   /** The chapter whose all-hands the label links back to, once the chapter is open. Null for none. */
@@ -419,46 +480,24 @@ function GradeMark({ grade, at }: { grade: Grade | undefined; at: XYPoint }) {
   }
 }
 
-/** Chapters not written yet: dashed placeholder pages with padlocks. Nothing here is interactive. */
-function LockedChapters({ titles, firstNumber }: { titles: readonly string[]; firstNumber: number }) {
+/** The finale at the end of the last saga's trail: locked, still to be written. Decorative. */
+function Finale({ at }: { at: XYPoint }) {
   return (
     <g className="map-locked" aria-hidden>
-      {titles.map((title, c) => {
-        const layout = PLANNED_CHAPTER_PAGES[c]!;
-        return (
-          <g key={title}>
-            <ChapterLabel layout={CHAPTER_LABELS[firstNumber - 1 + c]!} title={title}>
-              Ch. {firstNumber + c} · {title}
-            </ChapterLabel>
-            <text x={layout.note.x} y={layout.note.y} className="map-text map-text--locked">
-              coming soon
-            </text>
-            {layout.pages.map((page, p) => (
-              <g key={p}>
-                <circle cx={page.x} cy={page.y} r={26} className="map-locked__page" />
-                <text x={page.x} y={page.y + 9} textAnchor="middle" className="map-text map-text--locked-number">
-                  ?
-                </text>
-                <Padlock at={{ x: page.x + 18, y: page.y - 28 }} />
-              </g>
-            ))}
-          </g>
-        );
-      })}
       <path
-        transform={`translate(${FINALE_SLOT.x},${FINALE_SLOT.y})`}
+        transform={`translate(${at.x},${at.y})`}
         d="M0,-54 L12,-32 L36,-40 L32,-16 L56,-6 L36,10 L50,32 L24,32 L18,56 L0,40 L-18,56 L-24,32 L-50,32 L-36,10 L-56,-6 L-32,-16 L-36,-40 L-12,-32 Z"
         className="map-locked__page"
         strokeLinejoin="round"
       />
-      <text x={FINALE_SLOT.x} y={FINALE_SLOT.y + 10} textAnchor="middle" className="map-text map-text--locked-number">
+      <text x={at.x} y={at.y + 10} textAnchor="middle" className="map-text map-text--locked-number">
         ?
       </text>
-      <Padlock at={{ x: FINALE_SLOT.x + 40, y: FINALE_SLOT.y - 50 }} />
-      <text x={FINALE_SLOT.x} y={FINALE_SLOT.y + 84} textAnchor="middle" className="map-text map-text--locked map-text--bold">
+      <Padlock at={{ x: at.x + 40, y: at.y - 50 }} />
+      <text x={at.x} y={at.y + 84} textAnchor="middle" className="map-text map-text--locked map-text--bold">
         The finale
       </text>
-      <text x={FINALE_SLOT.x} y={FINALE_SLOT.y + 104} textAnchor="middle" className="map-text map-text--locked">
+      <text x={at.x} y={at.y + 104} textAnchor="middle" className="map-text map-text--locked">
         ({NOTEBOOK_SCRIPT.members.boss.name} grades it)
       </text>
     </g>

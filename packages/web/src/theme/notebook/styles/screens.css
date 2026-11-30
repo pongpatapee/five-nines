@@ -333,6 +333,53 @@
   stroke-dasharray: 5 4;
 }
 
+/* The page corner that turns to another saga: the corner folded back, its underside a darker paper. */
+.map-turn {
+  cursor: pointer;
+  outline: none;
+}
+
+.map-turn__under {
+  fill: var(--paper-shade);
+}
+
+.map-turn__curl {
+  fill: var(--paper-card);
+  stroke: var(--ink);
+  stroke-width: 2.2;
+  filter: drop-shadow(-2px -2px 0 var(--pencil-line));
+  transition: transform var(--duration-fast) var(--ease);
+  transform-box: fill-box;
+}
+
+.map-turn:hover .map-turn__curl,
+.map-turn:focus-visible .map-turn__curl {
+  transform: scale(1.08);
+}
+
+.map-turn:focus-visible .map-turn__label {
+  text-decoration: underline;
+}
+
+.map-turn__label {
+  font-family: var(--font-hand);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.map-turn[data-locked='true'] {
+  cursor: not-allowed;
+}
+
+.map-turn[data-locked='true'] .map-turn__curl {
+  stroke: var(--pencil);
+  stroke-dasharray: 5 4;
+}
+
+.map-turn[data-locked='true'] .map-turn__label {
+  fill: var(--pencil);
+}
+
 .map-stop {
   cursor: pointer;
   outline: none;

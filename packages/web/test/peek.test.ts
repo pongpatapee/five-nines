@@ -3,6 +3,7 @@ import { CHAPTERS, LEVELS } from '@five-nines/sim';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { SAGA_1_VIEW } from './map-fixtures.ts';
 import { addNode, createNodeSpec } from '../src/canvas/draft.ts';
 import { creditedGrade, creditedRunBadges, peekCosts, PEEK_GRADE_CAP } from '../src/progression/index.ts';
 import { levelAccess } from '../src/progression/unlocks.ts';
@@ -141,6 +142,8 @@ describe('what the player is told', () => {
         selected: 0,
         onSelect() {},
         onOpen() {},
+        saga: SAGA_1_VIEW,
+        onTurn() {},
       }),
     );
     expect(html.match(/map-text--peek/g)).toHaveLength(1);
