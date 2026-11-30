@@ -71,7 +71,7 @@ describe('analytics with a key (a fake posthog-js)', () => {
         session_recording: expect.objectContaining({ maskAllInputs: true }),
       }),
     );
-    expect(posthog.register).toHaveBeenCalledWith({ build_sha: __BUILD_SHA__ });
+    expect(posthog.register).toHaveBeenCalledWith({ build_sha: __BUILD_SHA__, environment: expect.stringMatching(/^(development|production)$/) });
     expect(__BUILD_SHA__).toMatch(/^([0-9a-f]{40}|unknown)$/);
   });
 

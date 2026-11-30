@@ -14,7 +14,8 @@ import type { BadgeId } from './progression/index.ts';
 
 /**
  * The tracking plan: every event and its properties. Each event also carries `build_sha` (the commit the bundle was
- * built from) and, since each has a `level_id`, that level's `level_version` (`levelVersion`).
+ * built from), `environment` (`development` from the dev server, `production` from a build: one PostHog project holds
+ * both, so filter on it) and, since each has a `level_id`, that level's `level_version` (`levelVersion`).
  */
 export interface EventProps {
   /**
@@ -105,7 +106,7 @@ export function init(config: AnalyticsConfig = { key: import.meta.env.VITE_POSTH
         disable_session_recording: false,
         session_recording: { maskAllInputs: true },
       });
-      posthog.register({ build_sha: __BUILD_SHA__ });
+      posthog.register({ build_sha: __BUILD_SHA__, environment: import.meta.env.DEV ? 'development' : 'production' });
       client = posthog;
       for (const [event, properties] of pending ?? []) posthog.capture(event, properties);
       pending = null;

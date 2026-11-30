@@ -31,7 +31,7 @@ jobs:
       - run: pnpm build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
-          # The five-nines-prod PostHog project (repo Settings > Secrets and variables > Actions > Variables). Unset,
+          # The five-nines PostHog project (repo Settings > Secrets and variables > Actions > Variables). Unset,
           # the site builds without analytics. GITHUB_SHA, set by Actions, becomes every event's build_sha.
           VITE_POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           VITE_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
