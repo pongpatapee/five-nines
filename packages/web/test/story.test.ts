@@ -79,6 +79,9 @@ describe('every level', () => {
     if (trouble) {
       expect(trouble).toMatch(/at some point/);
       expect(trouble).not.toMatch(/\d/);
+      // Every event says something: no empty clause ("heh. at some point, .").
+      expect(trouble, level.id).toMatch(/^heh\. at some point, \w.*\w\.$/);
+      expect(trouble).not.toMatch(/, and \./);
     }
   });
 

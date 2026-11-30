@@ -521,7 +521,7 @@ function memo(levelId: string, numbers: LevelNumbers): LevelMemo | null {
 
 /** Smudge's warning on the cutscene's problem beat: what will strike, named, never timed. */
 function trouble(numbers: LevelNumbers): string | null {
-  const lines = numbers.surprises.flatMap((surprise) => {
+  const lines = numbers.surprises.flatMap((surprise): string[] => {
     switch (surprise.kind) {
       case 'crash':
         return [`I unplug your busiest ${COMPONENT_NAMES.appServer.concept}`];
@@ -529,6 +529,12 @@ function trouble(numbers: LevelNumbers): string | null {
         return ['I reboot your cache'];
       case 'hotKey':
         return [`${surprise.label} goes viral`];
+      case 'regionOutage':
+        return ['I switch off your busiest region'];
+      case 'serviceCrash':
+        return [`I feed the ${surprise.label} something cursed`];
+      case 'surge':
+        return [`the ${surprise.classLabel} come all at once`];
       case 'rateLimit':
         // The provider's limit is the level's own, not something Smudge does.
         return [];

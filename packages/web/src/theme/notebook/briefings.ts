@@ -78,17 +78,17 @@ export const BRIEFINGS: Readonly<Record<string, BriefingCopy>> = {
   },
   '14-lights-out': {
     situation: 'Launch week. Everything Tube runs in more than one region now, and viewers in North America and Europe both count on it.',
-    problem: 'At some point a whole region goes dark, every server in it at once. DNS keeps sending viewers there until its health checks notice.',
+    problem: 'A region going dark takes every server in it. DNS keeps sending viewers there until its health checks notice.',
   },
   '15-everything-tube': {
     situation: 'Launch day. Everything Tube goes worldwide: the videos, the feed, and viewers on three continents, all at once.',
     problem:
-      'Too many video fetches for one bucket, viewers far from any one region, and at some point the busiest region goes dark. Everything you learned, together.',
+      'Too many video fetches for one bucket, and viewers far from any one region. Everything you learned, together.',
   },
   // Saga 2: Everything Labs breaks up.
   '16-the-monolith': {
     situation: 'The Everything App is one big program: the pages people use all day, and a rarely used CSV export.',
-    problem: 'The export code has a bug. At some point it crashes whatever runs it, and right now every server runs it, pages included.',
+    problem: 'The export has a bug that crashes whatever runs it. Right now every server runs it, pages included.',
   },
   '17-many-doors': {
     situation: 'Chad split the app into services: pages, search and thumbnails. Every team wants the same big machines.',
@@ -100,7 +100,7 @@ export const BRIEFINGS: Readonly<Record<string, BriefingCopy>> = {
   },
   '19-everything-app': {
     situation: 'Launch day for the Everything App: pages, prices, search and the export, all behind one front door.',
-    problem: 'The export still crashes at some point, pages still call prices constantly, and search needs its own room. Where do the lines between services go?',
+    problem: 'Pages still call prices constantly, and search needs its own room. Where should the lines between services go?',
   },
   '20-slow-lane': {
     situation: 'The Everything Feed shows a box of recommendations on every page. Nice to have, never essential.',
@@ -136,6 +136,6 @@ export const BRIEFINGS: Readonly<Record<string, BriefingCopy>> = {
   },
   '28-everything-api': {
     situation: 'Launch day for the Everything API: feeds, searches, uploads and partner bots, all through one gateway.',
-    problem: 'Bots surge, feeds keep asking for the same profiles, and transcodes are slow. Each kind of request needs its own guard.',
+    problem: 'Feeds keep asking for the same profiles, and transcodes are slow. Each kind of request needs its own guard.',
   },
 };
