@@ -13,7 +13,7 @@ import { BUILD_SCRIPT, ComponentIntro } from './ComponentIntro.tsx';
 import { ComponentDoodle } from './doodles.tsx';
 import { FIELD_GUIDE_SCRIPT, FieldGuide } from './FieldGuide.tsx';
 import { GradeCard, HintLadderView } from './GradeCard.tsx';
-import { Cross, HandArrow, HandBox, NinesDots, RootCauseCircle, SpeakerMark, Tick } from './ink.tsx';
+import { CalculatorMark, Cross, HandArrow, HandBox, NinesDots, RootCauseCircle, SpeakerMark, Tick } from './ink.tsx';
 import { StickyGradeLogo } from './Logo.tsx';
 import { COMPONENT_NAMES, REGION_NAMES } from './names.ts';
 import { NapkinWorking } from './NapkinWorking.tsx';
@@ -40,6 +40,7 @@ import './styles/story.css';
 import './styles/title.css';
 import './styles/intro.css';
 import './styles/briefing.css';
+import './styles/calculator.css';
 
 export const notebookTheme: Theme = {
   Shell,
@@ -84,6 +85,7 @@ export const notebookTheme: Theme = {
     Nines: NinesDots,
     RootCause: RootCauseCircle,
     Sound: SpeakerMark,
+    Calculator: CalculatorMark,
     Logo: StickyGradeLogo,
   },
   sounds: NOTEBOOK_SOUNDS,

@@ -196,6 +196,20 @@ export function SpeakerMark({ on }: { on: boolean }) {
   );
 }
 
+/** A pocket calculator, drawn in pen: its display and a three-by-three pad of keys. */
+export function CalculatorMark() {
+  const keys = [10.5, 13.8, 17.1].flatMap((y) => [6, 10, 14].map((x) => [x, y] as const));
+  return (
+    <svg width={18} height={20} viewBox="0 0 20 22" aria-hidden className="calculator-mark">
+      <path d="M3.5,1.5 L16.5,1.8 C17.6,1.8 18.2,2.5 18.1,3.6 L17.8,19.4 C17.8,20.3 17.2,20.6 16.3,20.6 L3.6,20.4 C2.6,20.4 2,19.8 2,18.8 L2.1,3 C2.1,2 2.6,1.5 3.5,1.5 Z" style={paint(null, 'currentColor', 1.5)} strokeLinejoin="round" />
+      <path d="M5,4.2 L15,4.3 L14.9,7.3 L5.1,7.2 Z" style={paint(null, 'currentColor', 1.2)} strokeLinejoin="round" />
+      {keys.map(([x, y]) => (
+        <circle key={`${x},${y}`} cx={x} cy={y} r={1.1} style={paint('currentColor')} />
+      ))}
+    </svg>
+  );
+}
+
 /** The glyph's size in the seal's 56-unit drawing: 16, grown on a small seal so it still renders at least 12px. */
 export function sealGlyphSize(size: number): number {
   return Math.max(16, Math.ceil((12 * 56) / size));

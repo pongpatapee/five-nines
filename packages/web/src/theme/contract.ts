@@ -736,6 +736,8 @@ export interface ThemeMarks {
   RootCause: ComponentType;
   /** The sound toggle's icon: a speaker, struck through when off. Decorative (the button carries the label). */
   Sound: ComponentType<{ on: boolean }>;
+  /** The calculator button's icon. Decorative (the button carries the label). */
+  Calculator: ComponentType;
   /** The game's logo mark, beside the wordmark. Decorative (the wordmark carries the name). */
   Logo: ComponentType<{ size?: number }>;
 }

@@ -1,0 +1,249 @@
+/* ================================================================== the calculator: a pocket calculator on the desk */
+
+/*
+ * Floats over the page without blocking it. While building it sits at the canvas's bottom right, clear of the margin
+ * column, the component bar and the tool sheet; whenever a card is laid over the page (the napkin, the hints, a
+ * result) or the run plays, it steps out to the window's right edge, beside the card. Once dragged, it stays put.
+ */
+.calculator {
+  position: fixed;
+  top: calc(var(--topbar-height) + var(--space-3));
+  right: var(--space-4);
+  z-index: var(--z-tool);
+  display: grid;
+  gap: var(--space-2);
+  width: 220px;
+  max-height: calc(100vh - var(--topbar-height) - var(--space-6));
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: var(--stroke-pen) solid var(--ink);
+  border-radius: var(--radius-hand);
+  background: var(--paper-card);
+  color: var(--ink);
+  box-shadow: var(--shadow-ink), var(--shadow-paper);
+  transform: rotate(0.4deg);
+  animation: calculator-in var(--duration) var(--ease);
+}
+
+:root:has(.editor:not([inert])) .calculator:not([data-placed]) {
+  top: auto;
+  right: calc(var(--sidebar-width) + var(--space-4));
+  bottom: var(--space-4);
+}
+
+/* Dragged: placed by its top left. */
+.calculator[data-placed] {
+  right: auto;
+  transform: none;
+}
+
+@keyframes calculator-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+.calculator__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.calculator__head:active {
+  cursor: grabbing;
+}
+
+.calculator__title {
+  font-size: var(--text-2xl);
+  line-height: 1;
+}
+
+.calculator__close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-xl);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.calculator__close:hover {
+  background: var(--surface-hover);
+}
+
+/* The display: the line typed and its answer under it. */
+.calculator__line {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+  background: var(--paper-shade);
+}
+
+.calculator__input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--paper-card);
+  color: var(--ink);
+  font-size: var(--text-lg);
+}
+
+.calculator__input::placeholder {
+  color: var(--text-muted);
+}
+
+.calculator__result {
+  min-height: 24px;
+  overflow-wrap: anywhere;
+  text-align: right;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.calculator__result[data-kind='value'] {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.calculator__pad {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.calculator__key {
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+  background: var(--paper-card);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-ink-sm);
+}
+
+.calculator__key[data-kind='operator'],
+.calculator__key[data-kind='clear'],
+.calculator__key[data-kind='back'],
+.calculator__key[data-kind='ceil'] {
+  background: var(--paper-shade);
+}
+
+.calculator__key[data-kind='equals'] {
+  background: var(--cta);
+}
+
+.calculator__key:hover {
+  background: var(--surface-hover);
+}
+
+.calculator__key[data-kind='equals']:hover {
+  background: var(--cta);
+  filter: saturate(1.15);
+}
+
+.calculator__key:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+
+/* The last few results, newest first: a click puts one into the line. */
+.calculator__history {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px dashed var(--pencil-line);
+  list-style: none;
+}
+
+.calculator__past {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.calculator__past:hover {
+  background: var(--surface-hover);
+}
+
+.calculator__past-sum {
+  flex: 1 1 auto;
+  font-family: var(--font-sans);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.calculator__past-value {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* The top bar's button: the icon and its word, the icon alone once the bar is short of room. */
+.topbar__calculator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.topbar__calculator[aria-expanded='true'] {
+  text-decoration-color: var(--ink);
+  text-decoration-style: solid;
+}
+
+/* On the napkin card, beside Check: the top bar is under the card's veil. */
+.estimate-form__calculator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.estimate-form__calculator + .btn--primary {
+  margin-left: 0;
+}
+
+@media (max-width: 1500px) {
+  .topbar__calculator-text {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calculator {
+    animation: none;
+  }
+}
