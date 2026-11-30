@@ -116,9 +116,9 @@ const SAGA_1: SagaMap = {
 const SAGA_2_SLOTS: readonly LevelSlot[] = [
   // Breaking Up
   { x: 90, y: 160 },
-  { x: 255, y: 110 },
+  { x: 255, y: 110, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // page 16's grade is on its left
   { x: 425, y: 170 },
-  { x: 610, y: 125 },
+  { x: 610, y: 125, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // page 18's grade is on its left
   // Dependencies
   { x: 800, y: 260 },
   { x: 680, y: 410 },
@@ -127,9 +127,9 @@ const SAGA_2_SLOTS: readonly LevelSlot[] = [
   { x: 160, y: 400 },
   // Platform
   { x: 250, y: 590 },
-  { x: 410, y: 625 },
-  { x: 545, y: 565 },
-  { x: 665, y: 620 },
+  { x: 400, y: 625 },
+  { x: 545, y: 565, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // page 26's grade is on its left
+  { x: 690, y: 628, ribbon: { side: 'right', lift: 0, tilt: 8 } }, // Background Jobs' title and nines are on its left
 ];
 
 const SAGA_2: SagaMap = {
@@ -141,13 +141,14 @@ const SAGA_2: SagaMap = {
   levelSlots: SAGA_2_SLOTS,
   trailSegments: SAGA_2_SLOTS.map((slot, i) => {
     const next = SAGA_2_SLOTS[i + 1];
-    if (!next) return 'M665,620 C705,620 725,580 750,565';
+    if (!next) return 'M690,628 C745,628 775,570 790,525';
     // The turns between rows swing wide, as Saga 1's do.
     if (i === 3) return 'M610,125 C700,120 800,170 800,260';
     if (i === 8) return 'M160,400 C110,470 160,590 250,590';
     return along(slot, next);
   }),
-  finale: { x: 800, y: 560 },
+  // Up and right of the last stop, so the last stop's ribbon has room on its right.
+  finale: { x: 815, y: 470 },
 };
 
 export const SAGA_MAPS: Readonly<Record<SagaId, SagaMap>> = { 1: SAGA_1, 2: SAGA_2 };
