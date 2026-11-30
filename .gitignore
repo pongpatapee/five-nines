@@ -6,3 +6,4 @@ coverage/
 
 # Local env files, e.g. packages/web/.env.local (the dev PostHog key)
 .env*.local
+.env
