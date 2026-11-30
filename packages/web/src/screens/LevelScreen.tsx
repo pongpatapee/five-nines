@@ -66,6 +66,12 @@ function LevelPage({ level, replayBriefing }: Required<LevelScreenProps>) {
     // Opened from the contents card: the address goes back to the level, so a reload doesn't replay it.
     if (replayBriefing) replaceRoute({ name: 'level', levelId: level.id });
   }, [level.id, replayBriefing]);
+  // This visit starts once the editor is in view, after the cutscene if it plays. One visit per mount (the app keys
+  // the screen by level), so a replayed briefing or StrictMode's repeated effect doesn't start it again.
+  const [visit] = useState(() => ({}));
+  useEffect(() => {
+    if (!briefingOpen) progressStore.getState().startLevel(level.id, visit);
+  }, [briefingOpen, level.id, visit]);
   const hints = useHints(level, mode);
   const peeked = usePeeked(level.id);
   const stashed = useStashedDraft(level.id);
