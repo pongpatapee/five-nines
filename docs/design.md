@@ -229,7 +229,44 @@ Everything Tube, a video site, goes worldwide. Chapters 1 to 3 scaled one region
 - **Double Charge** (at-least-once delivery and idempotency) is a Hypergrowth postmortem, not a Worldwide lesson; it needs worker crashes and redelivery in the queue model.
 - **Everything Links Worldwide** (a network partition, and the CAP choice for writes) needs data replicated across regions. Chapter 4's regional levels have no data tier on purpose: a database in one region behind servers in three would teach the cross-region round trip on every query, a second concept per level.
 
-Later levels: retry storms (retries multiply load during an outage), a rate limiter, a news feed (fan-out on write vs. fan-out on read), and chat (long-lived connections).
+Later levels: a news feed (fan-out on write vs. fan-out on read), and chat (long-lived connections). Retry storms and a rate limiter are Saga 2's pages 23 and 25.
+
+### Saga 2: Everything Labs breaks up (built, experimental)
+
+Saga 1 scaled one program. Saga 2 is what happens when the program becomes many: Chad reads a blog post and splits Everything Labs into services, then the services start depending on each other, then other people's code calls them. Every page runs on the services engine (section 1, "Services and request classes"), and every lesson is about **calls**: where to draw a line between services, what a slow or flaky dependency does to its callers, and how to guard each kind of request. The saga opens when Everything Tube (page 15) is passed, or with `?unlock=all`; its chapters' nine bars count Saga 2's nines only (0, 13 and 31).
+
+Experimental: all 13 pages calibrate (`pnpm sim levels`), have a reference solution and an anti-solution per trap, full story copy and hints, and pass the word budgets, but no player has played them. The rating is how sure I am that a page teaches its idea well, not how polished it is: **Strong** (counter-intuitive, real, and the sim makes the cause visible), **Good** (sound and clear, a little expected), **Fair** (works, but the lesson is thin, repeats an earlier page, or leans on a toggle).
+
+**Chapter 5: Breaking Up** (Everything App). Where to draw the lines.
+
+| # | Page | Concept | The trap, and what passes | Rating |
+|---|---|---|---|---|
+| 16 | The Monolith | Blast radius; the API gateway | A bug crashes whatever runs the export code. One program on three servers fails (31% availability); the gateway with exports on their own server passes ($715). | **Good.** The clearest reason to split there is. It needs the gateway on its first page, so the index card does real work. |
+| 17 | Many Doors | Per-service sizing | Three services with 5, 40 and 100 ms of CPU. Two large each overloads thumbnails; the biggest machines for every team break the budget; each sized for its own share × CPU passes ($2,300). | **Fair.** Page 2's arithmetic three times. Its value is the habit of counting per service, which every later page needs. |
+| 18 | Chatty Services | The cost of a network hop | Feed calls prices 20 times a page. Every service apart misses the 70 ms p99 (84 ms) whatever the size; feed and prices in one program passes ($1,195). | **Good.** The counter-lesson to page 16: not every line pays. It depends on the per-hop cost being visible in the numbers box, and it is. |
+| 19 | Everything App (capstone) | Lines that buy something | The export bug, ten price calls a page and search's own load together: one program fails availability, every service apart fails latency; exports apart and pages with prices passes ($1,700, or $1,615 with search sharing). | **Good.** A real judgment call with two good answers. |
+
+**Chapter 6: Dependencies** (Everything Feed). What a dependency does to its callers.
+
+| # | Page | Concept | The trap, and what passes | Rating |
+|---|---|---|---|---|
+| 20 | Slow Lane | Call timeouts and fallbacks; in-flight slots | Recommendations slow to a second in a burst. Waiting for them, the feed runs out of slots with idle CPU (83%); a timeout without a fallback fails the page (60%); servers for the burst break the budget. A 100 or 50 ms timeout with fallback passes. | **Strong.** Slot exhaustion with idle CPU is the surprise of real outages, and the inspector shows it. |
+| 21 | Single Sign-On | A dependency on every path | Every request calls auth, and auth crashes. One auth server fails everything (31%); a spare breaks the budget; token checks at the gateway pass ($810). | **Fair.** True and interview-relevant, but the only pass is one toggle, and the spare fails on budget alone, which is a little set up. |
+| 22 | Fan-Out | Tail amplification | Home waits on five calls at once, each slow 1 time in 100. Waiting for all misses the p99 (93 ms), and bigger servers barely move it; a 50 ms timeout with fallback passes. | **Good.** "The tail at scale" in one page. Hedged requests, the other real answer, aren't modeled. One reference solution. |
+| 23 | Retry Storm | Retries, timeouts and retry budgets | Posts fails 1 call in 200. No retries fails (99.5%); three retries at 50 ms cut off ordinary slow calls and bury posts (6.5%); a 250 ms timeout with budgeted retries masters it, one retry with no timeout stars. | **Strong** concept, **Good** page: the collapse is dramatic and right, but the sim's storm is coarse (100 ms of lag, no backoff or jitter to set). |
+| 24 | Everything Feed (capstone) | Every dependency at once | Auth crashes, posts is flaky, recommendations slow down: no timeout, 50 ms for everything, no retries and one auth server each fail; tokens at the gateway, two budgeted retries and a 100 ms timeout with fallback pass ($2,565). | **Fair.** It works, but it reads as a checklist of the chapter's toggles more than a design. |
+
+**Chapter 7: Platform** (Everything API). A guard for each kind of request.
+
+| # | Page | Concept | The trap, and what passes | Rating |
+|---|---|---|---|---|
+| 25 | Rate Limited | Rate limits per class at the gateway; best effort | A partner's bots surge to ten times their traffic and share search with users. No limit buries search (94%); servers for the surge break the budget; capping bots at 250 or 100 a second passes ($1,075). | **Good.** Simple and real; "best effort" is a useful new word. |
+| 26 | Hot Profiles | Caching a service's answers | Each page asks profiles five times. No cache saturates the feed (19%); servers instead break the budget; a cache with a five-minute or an hour's TTL passes. | **Good.** Saga 1's cache, one level up. Honest caveat: the traffic ramps over the first minute so the cache can warm up; from a cold start at full rate even the right design saturates. |
+| 27 | Background Jobs | Async calls and workers to a deadline | Uploads triple for a minute; each 500 ms transcode goes on a queue. Workers for the average miss the 2-minute deadline; workers for the peak break the budget; 16 or 20 pass. | **Fair.** Flash Sale's lesson again, now as an async call. Worth keeping for the capstone; the weakest page on its own. |
+| 28 | Everything API (capstone) | A guard per class | Feeds with profile lookups, searches, uploads and surging bots: no rate limit, no cache and too few workers each fail; a rate limit, a cache and six workers pass ($1,785). | **Fair.** Coherent, but one reference solution and three independent traps rather than a trade-off between them. |
+
+**What I'd change after playtests:** fold page 27 into page 28 if the saga feels long; give 21 and 28 a second passing design (a cheaper spare auth with a 30-second token cache; a smaller cache with more profile servers) so they are trade-offs, not toggles; and add backoff with jitter to page 23 once the engine samples retries per request.
+
 
 ---
 
@@ -254,6 +291,16 @@ The game opens on the notebook's cover, a glance at the world before the first p
 - **Selecting, not entering.** The map's stops are a list to pick from (`role="listbox"`), not links. A click selects any page, passed, current or locked, and the card shows it: title, product and launch-day mark, concept, nines and best grade, badges first earned there, the requirements, and, for a locked page, who says what opens it. The card's button enters: "Play page N", or "Replay page N" once it has a grade. A locked page offers "Show page N first", which selects the page that opens it (or, behind a chapter's nines, a replay for more nines). Enter or a double-click on a stop enters an open page directly. On load the next page to play is selected (once all are passed, the earliest with nines still waiting). Keys: one stop is in the tab order, the selected one; the arrows step through the pages in play order, Home and End jump to the ends, and Tab moves on to the card. Selection lives in the screen, not the address: `#/contents` stays the one route.
 - **The staff ID** (`ProfileCard` in the theme contract; copy in `story.ts`, `PROFILE_CARD`). An Everything Labs ID clipped to the top of the right-hand column: the rank in big hand lettering with a small "Approved by Chad" stamp (his one appearance), the career ladder (Synergy Intern → 10x Engineer → Paradigm Architect → Chief Disruption Officer; earned rungs ticked, the rank ringed in highlighter, the rest in pencil; two columns of two in the narrow card, three columns of content when the card is wide on a tablet), and the next promotion as a line that selects its page on the map ("Pass Flash Sale to become Chief Disruption Officer"), with a progress bar of the chapter's pages passed. Its footer holds the nines (and the next chapter they open) and the badges as a row of seals that opens onto the badge list. Everything is derived from the save as it is (`career` in `screens/campaign.ts`, over `progression/promotion.ts`): no new save fields. About 50 words, ladder included (budget 55, `test/word-budget.test.ts`).
 
+### Sagas (built)
+
+The campaign is two **sagas**, each a page of the contents map (`SAGAS` in `packages/sim/src/chapters.ts`; geometry in `SAGA_MAPS`, `theme/notebook/mapLayout.ts`). Saga 1 is chapters 1 to 4, Saga 2 chapters 5 to 7.
+
+- **One saga a page.** The map draws only the selected page's saga: its chapters (numbered across the campaign, so Saga 2 opens on chapter 5) and its levels (numbered across the campaign too). The arrow keys step within the page. The page's bottom-right corner curls up, a page turn: "Turn the page to Saga 2" (or back, "to Saga 1", from Saga 2's top-left of that corner). A click or Enter turns it, and selects the next page to play there.
+- **Locked.** Until Everything Tube is passed, the corner shows a padlock and "pass Everything Tube to turn the page", and is `aria-disabled`. A saga opens when its `unlockedBy` level is passed, with `?unlock=all`, or once any of its levels has a grade (so an old save never loses a page).
+- **Nines.** The ID card shows the overall nines and, with more than one saga, the selected saga's ("· Saga 2: 12 / 65"). A chapter's bar counts nines from its own saga, so Saga 2's thresholds (13, then 31) are reachable on Saga 2's pages alone, and Saga 1's never change.
+- **The ladder.** The ID card shows the current saga's ladder, starting from the title the player brings into it: Synergy Intern to Engineer in Saga 1, then Engineer, Senior, Staff and Principal Engineer in Saga 2 (proposed, `docs/story/everything-labs.md`). That keeps the card inside its 55-word budget.
+- **Fits.** The page turn sits inside the map's 880 × 760 viewBox, so the no-scroll layout above holds at every measured size.
+
 ### Play first (built for chapter 1)
 
 Players should reach the canvas and press Run within seconds, and learn each idea where it bites: after a failed run, on the canvas, in the debrief and in the field guide, not in a wall of briefing prose.
@@ -267,7 +314,7 @@ Players should reach the canvas and press Run within seconds, and learn each ide
 - **The trade-off line.** After a pass, and only then, so it never spoils: the player's design in a few words with its cost, and every reference solution that chooses differently ("Your design: 6 medium servers (1 spare), load balancer + retries, medium database, $1,045/mo (the reference design). Also passes: 4 large servers (1 spare), …, $1,285/mo"). `designComparison` in `theme/situations.ts` boils each design down to its choices (parts, sizes, counts, cache and replica options, a load balancer and its retries, and in a level with a crash whether the app servers still keep up after losing one, from `peakLoad`); the theme words them.
 - **Where the explanations went.** The concepts the old briefings explained now live in the callout (what failed and why), the debrief (three short bullets), and the field guide, which gained two concepts: *Scaling up and out* (from page 2) and *A spare server (N+1)* (from page 3).
 
-### Word budgets (chapters 1 and 4, enforced by `test/word-budget.test.ts`)
+### Word budgets (chapters 1 and 4, and all of Saga 2, enforced by `test/word-budget.test.ts`)
 
 | Text | Budget | Chapter 1 now | Chapter 4 now |
 |---|---|---|---|
