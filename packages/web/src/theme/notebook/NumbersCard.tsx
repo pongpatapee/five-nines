@@ -39,6 +39,10 @@ function eventName(surprise: RunSurprise): string {
       return 'provider rate limit';
     case 'regionOutage':
       return 'a region goes dark';
+    case 'serviceCrash':
+      return `${surprise.label} crashes`;
+    case 'surge':
+      return `${surprise.classLabel} surge`;
   }
 }
 
@@ -74,6 +78,16 @@ function EventGlyph({ kind }: { kind: RunSurprise['kind'] }) {
           <path d="M5,15 L15,5" style={paint(null, ink, 1.8)} strokeLinecap="round" />
         </>
       )}
+      {kind === 'serviceCrash' && (
+        <>
+          <path d="M3,4 h14 v11 h-14 Z" style={paint(null, ink, 1.6)} strokeLinejoin="round" />
+          <path d="M3,7.5 h14" style={paint(null, ink, 1.4)} />
+          <path d="M7,10 l2.5,2.5 M9.5,10 l-2.5,2.5 M11,13.5 q1.5,-1.6 3,0" style={paint(null, ink, 1.5)} strokeLinecap="round" />
+        </>
+      )}
+      {kind === 'surge' && (
+        <path d="M2,15 L7,11 L10,13 L17,4 M12.5,4 H17 V8.5" style={paint(null, ink, 1.8)} strokeLinecap="round" strokeLinejoin="round" />
+      )}
       {kind === 'regionOutage' && (
         <>
           <path d="M10,2.5 C7,2.5 5,4.8 5,7.5 C5,9.5 6.3,10.6 7,12 L13,12 C13.7,10.6 15,9.5 15,7.5 C15,4.8 13,2.5 10,2.5 Z" style={paint(null, ink, 1.6)} strokeLinejoin="round" />
@@ -92,7 +106,14 @@ export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traff
   const spike = spikes[0];
   const r = numbers.requirements;
   const work = [
-    ...(numbers.media?.share === 1 ? [] : [`${formatMs(numbers.cpuMsPerRequest)} CPU ${numbers.media ? 'per page' : 'each'}`]),
+    ...(numbers.services
+      ? [
+          ...numbers.services.classes.map((c) => `${shareText(c.share)} ${c.label}`),
+          `${numbers.services.services.length} services`,
+        ]
+      : numbers.media?.share === 1
+        ? []
+        : [`${formatMs(numbers.cpuMsPerRequest ?? 0)} CPU ${numbers.media ? 'per page' : 'each'}`]),
     ...(numbers.media ? [numbers.media.share === 1 ? `all ${numbers.media.label}` : `${shareText(numbers.media.share)} ${numbers.media.label}`] : []),
     ...(numbers.regions ? [`users on ${numbers.regions.users.length} continents`] : []),
     ...(numbers.data
@@ -105,7 +126,9 @@ export function NumbersCard({ numbers, traffic }: { numbers: LevelNumbers; traff
     { id: 'availability', label: 'up', value: `≥ ${formatPercent(r.availability, 1)}` },
     ...(r.maxStalenessSec !== null ? [{ id: 'stale', label: 'stale', value: `≤ ${r.maxStalenessSec} s` }] : []),
     ...(r.ownWrites ? [{ id: 'own', label: 'own writes', value: 'always' }] : []),
-    ...(r.processWithinSec !== null ? [{ id: 'charge', label: 'charged', value: `≤ ${formatDuration(r.processWithinSec)}` }] : []),
+    ...(r.processWithinSec !== null
+      ? [{ id: 'charge', label: numbers.services ? 'jobs done' : 'charged', value: `≤ ${formatDuration(r.processWithinSec)}` }]
+      : []),
     { id: 'budget', label: 'budget', value: `≤ ${formatUsdPerMonth(r.budgetUsdPerMonth)}` },
   ];
   const trafficLabel = `Traffic: ${rate} ${per}${spike ? `, a spike to ${formatCount(spike.rps)} for ${spike.durationSec} s` : ''}`;

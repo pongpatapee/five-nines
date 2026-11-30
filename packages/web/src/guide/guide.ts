@@ -4,6 +4,7 @@
  * words and draws the guide (`FieldGuide`, `fieldGuide` in the theme contract).
  */
 import {
+  API_GATEWAY,
   APP_SERVER_SIZES,
   BLOB_STORAGE,
   CACHE,
@@ -24,7 +25,19 @@ import { formatCompact, formatCount, formatUsdCents, formatUsdPerMonth } from '.
 import type { LevelAccess } from '../progression/index.ts';
 
 /** The ideas the guide explains besides the components. */
-export const CONCEPT_IDS = ['nines', 'p99', 'utilization', 'scaling', 'redundancy', 'errorBudget', 'distance'] as const;
+export const CONCEPT_IDS = [
+  'nines',
+  'p99',
+  'utilization',
+  'scaling',
+  'redundancy',
+  'errorBudget',
+  'distance',
+  'services',
+  'callTimeouts',
+  'fanOut',
+  'retries',
+] as const;
 export type ConceptId = (typeof CONCEPT_IDS)[number];
 
 export type GuideEntryId = ComponentKind | ConceptId;
@@ -47,6 +60,10 @@ export const CONCEPT_INTRODUCED_AT: Readonly<Record<ConceptId, string>> = {
   redundancy: '03-pull-the-plug',
   errorBudget: '03-pull-the-plug',
   distance: '12-around-the-world',
+  services: '16-the-monolith',
+  callTimeouts: '20-slow-lane',
+  fanOut: '22-fan-out',
+  retries: '23-retry-storm',
 };
 
 /**
@@ -170,6 +187,19 @@ export function specTable(kind: ComponentKind): SpecTable {
           ]),
         ],
       };
+    case 'apiGateway':
+      return {
+        columns: ['Option', 'Routes', 'Adds', 'Rate limits', 'Price'],
+        rows: [
+          [
+            'any',
+            `${formatCount(API_GATEWAY.maxRps)} req/s`,
+            `${API_GATEWAY.latencyMs} ms`,
+            API_GATEWAY.rateLimitsRps.map((rps) => formatCompact(rps)).join(', ') + ' req/s per path',
+            perMonth(API_GATEWAY.usdPerMonth),
+          ],
+        ],
+      };
   }
 }
 
@@ -187,4 +217,5 @@ export const ESTIMATE_GUIDE_ENTRY: Readonly<Record<EstimateQuantity, GuideEntryI
   edgeHitRateNeeded: 'cdn',
   vcpusInBusiestRegion: 'dns',
   vcpusForSurvivor: 'dns',
+  serviceVcpusAtPeak: 'services',
 };

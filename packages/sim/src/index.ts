@@ -78,3 +78,13 @@ export {
   type ShardKeyNumbers,
   type TrafficShape,
 } from './numbers.ts';
+export {
+  callsPerRequest,
+  hasServices,
+  outgoingCalls,
+  serviceModel,
+  servicesRun,
+  workOf,
+  type ServiceModel,
+} from './services.ts';
+export { sagaChapters, sagaOf, SAGAS, type Saga, type SagaId } from './levels/chapters.ts';

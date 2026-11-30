@@ -100,8 +100,11 @@ export function working(node: NodeLoad): string {
       return `${n(node.load)} req/s ÷ ${n(node.capacity)} req/s it can pass on`;
     case 'appServer': {
       if (node.machines === 0) return `${n(node.load)} req/s and no instance left to serve them`;
-      const each = node.machines > 1 ? `${n(node.load)} req/s each (split over ${node.machines})` : `${n(node.load)} req/s`;
-      return `${each} ÷ ${n(node.capacity)} req/s per instance`;
+      const unit = node.serviceRps ? 'calls/s' : 'req/s';
+      const each = node.machines > 1 ? `${n(node.load)} ${unit} each (split over ${node.machines})` : `${n(node.load)} ${unit}`;
+      const sum = `${each} ÷ ${n(node.capacity)} ${unit} per instance`;
+      if (!node.inFlight) return sum;
+      return `${sum} · ${n(node.inFlight.slots)} of ${n(node.inFlight.limit)} in-flight slots held at the peak`;
     }
     case 'cache':
       return `${n(node.load)} lookups/s ÷ ${n(node.capacity)} per second · hits about ${formatPercent(node.hitRate ?? 0, (node.hitRate ?? 0) < 0.1 ? 1 : 0)} of reads at best in this run`;
@@ -136,5 +139,7 @@ export function working(node: NodeLoad): string {
     }
     case 'dns':
       return (node.routes ?? []).map((route) => `${formatPercent(route.share)} near ${route.area} → ${route.targetId}`).join(' · ');
+    case 'apiGateway':
+      return `${n(node.load)} req/s ÷ ${n(node.capacity)} req/s it can route`;
   }
 }

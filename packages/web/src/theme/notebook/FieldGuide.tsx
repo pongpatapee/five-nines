@@ -5,6 +5,7 @@
  * Every figure in the worked examples is computed from the catalog, so the guide can't drift from the game.
  */
 import {
+  API_GATEWAY,
   APP_SERVER_SIZES,
   AVAILABILITY_TIERS,
   BLOB_STORAGE,
@@ -22,6 +23,7 @@ import {
   QUEUE,
   REGION_RTT_MS,
   REPLICATION,
+  SERVICE_CALLS,
   SHARDING,
   USER_RTT_MS,
   ZipfKeys,
@@ -233,6 +235,19 @@ function componentCopy(kind: ComponentKind): ComponentCopy {
         ],
       };
     }
+    case 'apiGateway':
+      return {
+        does: "The one address the clients know, in front of many services. It reads each request's path and sends it to the service that handles it.",
+        capacity: `It routes up to ${n(API_GATEWAY.maxRps)} requests a second and adds ${API_GATEWAY.latencyMs} ms. Each path can have a rate limit: requests over it are refused at once, before they cost a service anything. It can also check each request's signed token itself, so no service has to ask an auth service who the user is.`,
+        example: [
+          'A path limited to 250 req/s that sends 3,000: 250 go through, 2,750 are told to slow down.',
+          'With tokens checked at the gateway, a page that called auth on every request makes one call fewer.',
+        ],
+        gotchas: [
+          'A refused request still counts as a failure if the level counts that kind of request: limit what is allowed to fail.',
+          "It routes; it doesn't spread load. Put a load balancer behind it for a service on several servers.",
+        ],
+      };
   }
 }
 
@@ -301,6 +316,33 @@ function conceptCopy(id: ConceptId): ConceptCopy {
         example: `A user in Europe: ${USER_RTT_MS} ms to Ireland, ${USER_RTT_MS} + ${rtt} = ${USER_RTT_MS + rtt} ms to N. Virginia. To Singapore from N. Virginia, ${USER_RTT_MS + REGION_RTT_MS['ap-southeast-1']['us-east-1']} ms.`,
       };
     }
+    case 'services':
+      return {
+        name: 'Services and the monolith',
+        what: 'A monolith runs all the code in one program: calls between its parts are function calls, free and instant, but one bug or one hungry feature takes everything down with it. Splitting a service out gives it its own servers, its own size and its own crashes, and turns every call to it into a network trip. Draw a line where it buys isolation or independent scaling; not through code that talks constantly.',
+        example: 'Pages at 5 ms that ask prices about 10 items at 1 ms each: together, 15 ms of CPU and no trips. Apart, 10 network round trips a page, one after another.',
+      };
+    case 'callTimeouts': {
+      const vcpu = APP_SERVER_SIZES.large.vcpu;
+      const slots = vcpu * SERVICE_CALLS.inFlightPerVcpu;
+      return {
+        name: 'Call timeouts and in-flight slots',
+        what: `A server can only keep so many requests open at once: here, ${SERVICE_CALLS.inFlightPerVcpu} per vCPU. A request waiting on a slow service holds its slot all the while, doing nothing. Slots held = requests a second × seconds each is held. When they run out, new requests are refused, however idle the CPUs are. A call timeout caps the wait, so a slow dependency costs a bounded share of slots.`,
+        example: `A large server has ${vcpu} × ${SERVICE_CALLS.inFlightPerVcpu} = ${slots} slots. At 400 req/s each held 50 ms: 400 × 0.05 = 20 slots. If a dependency slows to 1 s: 400 slots, more than it has.`,
+      };
+    }
+    case 'fanOut':
+      return {
+        name: 'Fan-out and the tail',
+        what: 'A request that calls many services at once waits for the slowest. Each one is usually fast, but with enough of them, one is almost always having a slow moment: the tail of each becomes the median of the whole. Fewer calls, a timeout with a fallback, or headroom on every callee keeps it down.',
+        example: 'Five calls, each slow 1 time in 100: 1 − 0.99⁵ = about 5% of requests wait for a slow one, five times the rate of one call.',
+      };
+    case 'retries':
+      return {
+        name: 'Retries and retry budgets',
+        what: `A retry turns a failed call into a second chance: a service that fails 1 call in 200 fails both tries only 1 in 40,000. But every retry is another call. When the callee is busy, retries make it busier, which makes more calls fail, which makes more retries: a retry storm. A retry budget caps retries at a share of calls (${pct(SERVICE_CALLS.retryBudgetShare)} here), so an outage can't multiply the load.`,
+        example: 'A callee at 90% busy, failing 1 in 10 calls with 3 retries each: up to 4 calls per request. Its load doubles before the first retry lands.',
+      };
   }
 }
 

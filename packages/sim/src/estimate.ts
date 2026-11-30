@@ -930,7 +930,7 @@ export function solveEstimate(level: Level, estimate: Estimate): NapkinSolution 
       const cpuMsPerSec = callRps * working.cpuMs;
       return {
         working,
-        givens: [count(working.peakRps), { value: working.callsPerRequest, unit: 'count' }, { value: working.cpuMs, unit: 'ms' }],
+        givens: [count(working.peakRps), { value: working.callsPerRequest, unit: 'ratio' }, { value: working.cpuMs, unit: 'ms' }],
         steps: [
           peak,
           {
