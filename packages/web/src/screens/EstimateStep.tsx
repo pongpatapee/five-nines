@@ -23,6 +23,8 @@ export interface EstimateStepProps {
   onClose(): void;
   /** `review` opens straight on the worked solution, for a player coming back to it. */
   start?: 'ask' | 'review';
+  /** The calculator's toggle, on the card: the top bar's is under the card's veil. */
+  calculator?: { open: boolean; onToggle(): void };
 }
 
 type Phase =
@@ -36,7 +38,7 @@ type Phase =
  * worked out from the level's numbers, the player answers or skips, and gets the worked solution either way. It can be
  * reopened on the question or straight on the working.
  */
-export function EstimateStep({ level, estimate, record, onAnswer, onSkip, onClose, start = 'ask' }: EstimateStepProps) {
+export function EstimateStep({ level, estimate, record, onAnswer, onSkip, onClose, start = 'ask', calculator }: EstimateStepProps) {
   const solution = useMemo(() => solveEstimate(level, estimate), [level, estimate]);
   const { question, unit } = cast.mentorEstimate.ask(solution.working, level);
   const numbers = useMemo(() => levelNumbers(level), [level]);
@@ -114,6 +116,17 @@ export function EstimateStep({ level, estimate, record, onAnswer, onSkip, onClos
                   }}
                 />
                 <span className="estimate-form__unit">{unit}</span>
+                {calculator && (
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--ghost estimate-form__calculator"
+                    aria-expanded={calculator.open}
+                    onClick={calculator.onToggle}
+                  >
+                    <marks.Calculator />
+                    Calculator
+                  </button>
+                )}
                 <button type="submit" className="btn btn--primary">
                   Check
                 </button>

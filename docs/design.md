@@ -368,6 +368,17 @@ Plain American English, short and concrete; only the founder is funny. Every cha
 - A duration may be answered in seconds, minutes or hours ("87 min").
 - Not yet: the debrief comparing the estimate to what actually happened.
 
+### Calculator (built)
+
+Napkin math means arithmetic, so a small pocket calculator is always to hand on the level screen (`calculator/`).
+
+- **Where.** A "Calculator" button in the top bar (the icon alone below 1500px wide), in every mode, and one beside Check on the napkin card, whose veil covers the top bar. It is non-modal: a labelled `role="dialog"` that floats above everything (`--z-tool`) without a veil, so the canvas, the briefing and the napkin card stay readable and usable. While building it sits at the canvas's bottom right, clear of the margin column, the component bar and the tool sheet; while a card is laid over the page (the napkin, hints, a result) or a run plays, it steps out to the window's right edge, beside the card. Dragged by its head, it stays where it's put for the session. It stays open from build to run to result, and hides during the briefing cutscene.
+- **Input.** One line with its answer as you type: `12000 * 0.95 / 400` reads "= 28.5". `+ − × ÷` (or `* /`), `^`, brackets, unary minus, `12,000`, `1.5e6`; suffixes `k` and `M`, `%` as hundredths (`12000 * 95%`), and durations in seconds (`10 ms` is 0.01, so `12k * 10 ms` is 120 busy vCPUs; `s`, `min`, `h` too); `ceil(…)`, `floor(…)`, `round(…)`. A pad of keys for the mouse, `ceil` wrapping the whole line ("how many servers" is a whole number). Enter or `=` records the line and leaves its result selected: a number starts afresh, an operator carries on from it.
+- **No `eval`.** A tokenizer and a Pratt parser (`calculator/expression.ts`) that name what's wrong in at most 10 words: "Unclosed bracket", "Missing a number after ×", "Division by zero", "Unknown word "foo"". `test/calculator.test.ts` covers precedence, suffixes, %, errors and junk.
+- **History.** The last 5 results, newest first; clicking one puts it into the line at the caret. Kept in memory for the session only (`calculator/store.ts`), never saved.
+- **Keyboard and screen readers.** Opening focuses the line; the pad is mouse-only (the line takes every key). Esc inside the calculator closes it, and only it, and the focus goes back to the button that opened it. The answer is a polite live region.
+- **Theme.** The markup is the game's; the look is the notebook's (`styles/calculator.css`, the `Calculator` mark), measured by `test/contrast.test.ts`.
+
 ### The numbers (built)
 
 - Every level has a "the numbers" box, generated from its data (`levelNumbers` in `sim`), never hand-written: on the napkin-math card, with the same facts drawn on the sidebar's numbers card. Chapter 4's levels add a Users group (each area's share and round trip, the regions on offer) and media rows (their share of requests, the objects' count, popularity and size). It holds only what the level uses: traffic (start → sustained, plus spikes and how long they last), CPU per request, the request timeout, the read/write split, the share of reads that check the reader's own write, the keys and how popular they are in plain words (only with a cache), the item size (only with a cache), the shard keys on offer (only with shards), the payment provider's limits, what it takes to pass (availability, p99, staleness, budget) and the run length.

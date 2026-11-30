@@ -6,9 +6,10 @@ import {
   type Evaluation,
   type Level,
 } from '@five-nines/sim';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import { playCue } from '../audio/sfx.ts';
 import { SoundToggle } from '../audio/SoundToggle.tsx';
+import { Calculator } from '../calculator/Calculator.tsx';
 import { DesignCanvas, draftFromDesign } from '../canvas/index.ts';
 import type { Draft } from '../canvas/types.ts';
 import { Editor } from '../editor/index.tsx';
@@ -58,6 +59,12 @@ function LevelPage({ level, replayBriefing }: Required<LevelScreenProps>) {
   const [briefingCollapsed, setBriefingCollapsed] = useState(false);
   const [debriefOpen, setDebriefOpen] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
+  // The calculator floats over everything without blocking it, and stays open from build to run to result.
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const calculatorButton = useRef<HTMLButtonElement>(null);
+  const calculatorId = useId();
+  const closeCalculator = useCallback(() => setCalculatorOpen(false), []);
+  const toggleCalculator = useCallback(() => setCalculatorOpen((open) => !open), []);
   // The briefing cutscene: decided once as the page opens (after its chapter's all-hands, which comes first), on the
   // player's first visit; replayable from the sidebar. It introduces the page's new components too.
   const [briefingOpen, setBriefingOpen] = useState(() => replayBriefing || briefingPending(level.id, progressStore.getState()));
@@ -208,6 +215,7 @@ function LevelPage({ level, replayBriefing }: Required<LevelScreenProps>) {
         estimateBonus={estimateRecord?.close ?? false}
         onOpenGuide={guide ? () => guide.open() : null}
         onOpenHints={hints && (mode.kind === 'build' || mode.kind === 'result') ? () => setHintsOpen(true) : null}
+        calculator={{ open: calculatorOpen, id: calculatorId, ref: calculatorButton, onToggle: toggleCalculator }}
       />
       <div className="level-screen__body">
         <BriefingPanel
@@ -245,6 +253,7 @@ function LevelPage({ level, replayBriefing }: Required<LevelScreenProps>) {
                   onAnswer={handleEstimateAnswer}
                   onSkip={handleEstimateSkip}
                   onClose={handleEstimateClose}
+                  calculator={{ open: calculatorOpen, onToggle: toggleCalculator }}
                 />
               )}
               {debriefOpen && (
@@ -319,6 +328,8 @@ function LevelPage({ level, replayBriefing }: Required<LevelScreenProps>) {
       )}
       {confirmingPeek && <GiveUpConfirm onConfirm={confirmPeek} onCancel={() => setConfirmingPeek(null)} />}
     </div>
+    {/* Outside the page, so it stays usable over the overlays that make the page behind them inert. */}
+    {calculatorOpen && !briefingOpen && <Calculator id={calculatorId} onClose={closeCalculator} fallbackFocus={calculatorButton} />}
     {briefingOpen && <BriefingScreen level={level} onClose={closeBriefing} />}
     </>
   );
@@ -341,6 +352,7 @@ function TopBar({
   estimateBonus,
   onOpenGuide,
   onOpenHints,
+  calculator,
 }: {
   level: Level;
   levelNumber: number;
@@ -357,6 +369,8 @@ function TopBar({
   onOpenGuide: (() => void) | null;
   /** Opens the hints: null when the level has none or they can't open now. */
   onOpenHints: (() => void) | null;
+  /** The calculator's toggle, on every mode. */
+  calculator: { open: boolean; id: string; ref: RefObject<HTMLButtonElement | null>; onToggle(): void };
 }) {
   const active = mode.kind === 'evaluating' ? 'run' : mode.kind;
   return (
@@ -380,6 +394,19 @@ function TopBar({
         ))}
       </ol>
       <div className="topbar__actions">
+        <button
+          ref={calculator.ref}
+          type="button"
+          className="btn btn--sm btn--ghost topbar__calculator"
+          aria-expanded={calculator.open}
+          aria-controls={calculator.open ? calculator.id : undefined}
+          aria-label="Calculator"
+          title="Calculator"
+          onClick={calculator.onToggle}
+        >
+          <marks.Calculator />
+          <span className="topbar__calculator-text">Calculator</span>
+        </button>
         {onOpenEstimate && (
           <button type="button" className="btn btn--sm btn--ghost topbar__estimate" onClick={onOpenEstimate}>
             Napkin math

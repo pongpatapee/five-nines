@@ -1,5 +1,5 @@
 /**
- * Measured legibility for the rewards screens, the chapter 3 readouts, the napkin working and the level's numbers: every audited text is at
+ * Measured legibility for the rewards screens, the chapter 3 readouts, the napkin working, the level's numbers and the calculator: every audited text is at
  * least 12px as rendered and has at least 4.5:1 contrast (WCAG AA) against each paper it sits on; graphics that carry
  * meaning get 3:1. Sizes and colours are read from the stylesheets and tokens themselves, so a change to either is
  * re-measured.
@@ -253,6 +253,18 @@ const TEXT: Audit[] = [
   { selector: '.cost-meter__preview', on: ['var(--paper)'] },
   { selector: ".cost-meter__preview[data-standing='close']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
   { selector: ".cost-meter__preview[data-standing='over']", on: ['var(--paper)'], inheritsSize: 'var(--text-xs)' },
+  // The calculator: its display (the line on the card, the answer or what's wrong on the shaded display), the keys in
+  // each colour, and the recent results.
+  { selector: '.calculator__title', on: ['var(--paper-card)'], colors: ['var(--ink)'] },
+  { selector: '.calculator__close', on: ['var(--paper-card)', 'var(--surface-hover)'] },
+  { selector: '.calculator__input', on: ['var(--paper-card)'] },
+  { selector: '.calculator__input::placeholder', on: ['var(--paper-card)'], inheritsSize: 'var(--text-lg)' },
+  { selector: '.calculator__result', on: ['var(--paper-shade)'] },
+  { selector: ".calculator__result[data-kind='value']", on: ['var(--paper-shade)'] },
+  { selector: '.calculator__key', on: ['var(--paper-card)', 'var(--paper-shade)', 'var(--surface-hover)', 'var(--cta)'] },
+  { selector: '.calculator__past', on: ['var(--paper-card)', 'var(--surface-hover)'], inheritsSize: 'var(--text-sm)' },
+  { selector: '.calculator__past-sum', on: ['var(--paper-card)', 'var(--surface-hover)'] },
+  { selector: '.calculator__past-value', on: ['var(--paper-card)', 'var(--surface-hover)'] },
   // Building: the component bar's tooltip, the canvas hint, the panel's way back to the checks and the picked card.
   { selector: '.component-bar__label', on: ['var(--paper-card)', 'var(--surface-hover)', 'var(--highlighter)'] },
   { selector: '.component-bar__tip-product', on: ['var(--paper-card)'] },

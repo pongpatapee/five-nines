@@ -152,6 +152,8 @@
   --z-modal: 50;
   /* A reference opened from inside a modal (the field guide from the napkin card) sits above it. */
   --z-modal-raised: 60;
+  /* The calculator floats above it all: it's small, never blocks what's under it, and is for reading those numbers. */
+  --z-tool: 70;
 
   --space-1: 4px;
   --space-2: 8px;
