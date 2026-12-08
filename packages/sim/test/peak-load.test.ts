@@ -30,10 +30,9 @@ describe('peak load', () => {
     ]);
   });
 
-  it('counts the requests in a run like the simulation does', () => {
-    for (const lvl of LEVELS) {
-      expect(totalRequests(lvl) / simulate(lvl, lvl.solutions[0]!.design).totalRequests, lvl.id).toBeCloseTo(1, 3);
-    }
+  // One test per level: each simulates a whole run, so together they outgrow one test's time limit on slow CI.
+  it.each(LEVELS.map((lvl) => [lvl.id, lvl] as const))('counts the requests in a run like the simulation does (%s)', (_, lvl) => {
+    expect(totalRequests(lvl) / simulate(lvl, lvl.solutions[0]!.design).totalRequests).toBeCloseTo(1, 3);
   });
 
   it('divides an app server load by its capacity (level 1)', () => {

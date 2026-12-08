@@ -170,15 +170,17 @@ describe('run badges', () => {
     expect(rightSizedCost(getLevel('03-pull-the-plug')!)).toBe(2425);
   });
 
-  it("is earnable on every built level: each level's cheapest reference solution earns it", () => {
-    for (const level of LEVELS) {
+  // One test per level: each simulates a whole run, so together they outgrow one test's time limit on slow CI.
+  it.each(LEVELS.map((level) => [level.id, level] as const))(
+    "is earnable on every built level: the cheapest reference solution earns it (%s)",
+    (_, level) => {
       const cheapest = [...level.solutions].sort((a, b) => designCostUsdPerMonth(a.design, level) - designCostUsdPerMonth(b.design, level))[0]!;
       const evaluation = evaluateDesign(level, cheapest.design);
       if (evaluation.status !== 'graded') throw new Error(`${level.id} did not grade`);
-      expect(isRightSized(level, evaluation), `${level.id}: ${cheapest.name}`).toBe(true);
-      expect(runBadges(level, evaluation), level.id).toContain('rightSized');
-    }
-  });
+      expect(isRightSized(level, evaluation), cheapest.name).toBe(true);
+      expect(runBadges(level, evaluation)).toContain('rightSized');
+    },
+  );
 
   it('teaches comfort, not heat: level 1 at 44% busy is right-sized, the oversized server is not', () => {
     const level1 = getLevel('01-hello-traffic')!;
